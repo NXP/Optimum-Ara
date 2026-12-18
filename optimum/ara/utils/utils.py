@@ -3,6 +3,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Core utilities: quantization, dequantization, embeddings, and generation helpers."""
 
 from __future__ import annotations
 
@@ -37,7 +38,6 @@ from transformers.generation import (
     TopPLogitsWarper,
     TypicalLogitsWarper,
 )
-from transformers.generation.logits_process import HammingDiversityLogitsProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +46,24 @@ class QEmbedding(nn.Module):
     """
     A embedding layer that keeps weights as int8
     and performs lookups without dequantization.
+
+    Args:
+        weight_int8 (torch.Tensor): The int8 embedding weight tensor.
     """
+
     def __init__(self, weight_int8: torch.Tensor):
         super().__init__()
         self.register_buffer("weight_int8", weight_int8.to(torch.int8))
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+        """Look up embeddings without dequantization.
+
+        Args:
+            input_ids (torch.Tensor): Token id tensor.
+
+        Returns:
+            torch.Tensor: The selected embedding vectors.
+        """
         w = cast(torch.Tensor, self.weight_int8)
         return w.index_select(0, input_ids.view(-1)).view(
             *input_ids.shape, -1
@@ -59,10 +71,12 @@ class QEmbedding(nn.Module):
     
     @property
     def weight(self):
+        """Return the int8 embedding weight, mimicking ``nn.Embedding.weight``."""
         # mimic nn.Embedding.weight for compatibility
         return self.weight_int8
 
 def signal_handler(llm_app, signum, frame):
+    """Close the LLM session and exit when Ctrl+C is received."""
     if llm_app.llm_session:
         llm_app.llm_session.close_llmapp_session()
     logger.info("You pressed Ctrl+C!")
@@ -70,9 +84,11 @@ def signal_handler(llm_app, signum, frame):
 
 
 class exit_handler(logging.StreamHandler):
+    """Logging handler that terminates the process on error-level records."""
 
     # TODO add continue on error and stop after N errors
     def emit(self, record):
+        """Emit the record and exit the process on error-level messages."""
         super().emit(record)
         if record.levelno in (logging.ERROR, logging.CRITICAL):
             logging.info("calling sys.exit")
@@ -82,6 +98,14 @@ class exit_handler(logging.StreamHandler):
 def get_stopping_criteria(
     generation_config: GenerationConfig,
 ) -> StoppingCriteriaList:
+    """Build the stopping criteria list from the provided generation config.
+
+    Args:
+        generation_config (GenerationConfig): The generation configuration to derive criteria from.
+
+    Returns:
+        StoppingCriteriaList: The constructed stopping criteria list.
+    """
     criteria = StoppingCriteriaList()
     if generation_config.max_length is not None:
         criteria.append(

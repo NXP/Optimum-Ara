@@ -50,7 +50,7 @@ print(f"Loading tokenizer from: {TOKENIZER_PATH}")
 tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_PATH)
 
 generation_config = AraGenerationConfig.from_pretrained(MODEL_PATH)
-generation_config.max_length = MAX_GENERATION_LENGTH
+generation_config.max_new_tokens = MAX_GENERATION_LENGTH
 
 messages = [
     {"role": "system", "content": "You are a helpful assistant."},

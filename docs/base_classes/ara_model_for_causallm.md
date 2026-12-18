@@ -28,7 +28,7 @@ def from_pretrained(
 | Arguments | Description |
 | --------- | ----------- |
 | `pretrained_model_name_or_path ` | Specifies the path to a directory containing config.json |
-| `config ` | Optional configuration object to initialize the model object, if config is provide `pretrained_model_name_or_path ` is used only as backup to find for model.dvm file if config doesn't have correct path|
+| `config ` | Optional configuration object to initialize the model object. If config is provided, `pretrained_model_name_or_path` is used only as a backup to find the model.dvm file if config doesn't have the correct path |
 | `args` | Forward addition arguments to parent class. |
 | `kwargs : following configs are support through kwargs` | |
 | `device_map (Optional[Union[str, dict[str, Union[int, str, torch.device]], int, torch.device]])` | In case of multiple endpoint, specify which endpoint to load the model on. |
@@ -39,8 +39,8 @@ def from_pretrained(
 ### Raises:
 
 - `ValueError`:
-    - Raised when the parameters combination use_cache=False, use_merged=True" is not supported. To use a merged decoder, past key values must be used.
-    - 	All of `model_id`, `file_name`, and `config` are missing.
+    - Raised when the parameter combination `use_cache=False`, `use_merged=True` is not supported. To use a merged decoder, past key values must be used.
+    - Raised when `model_id`, `file_name`, and `config` are all missing.
 
 - `FileNotFoundError`:
     - Raised when none of the methods could find any DVM model file.
@@ -50,12 +50,12 @@ def from_pretrained(
 
 ### Returns:
 
-returns **AraModelForCausalLM** class object.
+Returns **AraModelForCausalLM** class object.
 
 ## from_config()
 
 Instantiates the model from a model configuration object.
-Its specially useful when config parameters need to updated from script at runtime, like mode_dvm path etc.
+It is specially useful when config parameters need to be updated from script at runtime, like `mode_dvm` path etc.
 
 ```python
 def from_config(
@@ -75,7 +75,7 @@ def from_config(
 
 ### Returns:
 
-returns **AraModelForCausalLM** class object.
+Returns **AraModelForCausalLM** class object.
 
 ### Example:
 

@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Llama model support for Ara."""
 
 from transformers import AutoConfig, AutoModelForCausalLM
 

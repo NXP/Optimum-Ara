@@ -1,5 +1,6 @@
 # Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Qwen3-VL processor with image/video resizing and quantization utilities."""
 
 #!/usr/bin/env python3
 import logging
@@ -27,6 +28,8 @@ from typing_extensions import Unpack
 
 
 class ExtendedChatTemplateKwargs(AllKwargsForChatTemplate, total=False):
+    """Additional keyword arguments accepted by ``apply_chat_template``."""
+
     add_generation_prompt: Optional[bool]
     tokenize: Optional[bool]
 
@@ -101,7 +104,18 @@ class Qwen3VLProcessor():
         return output_path
 
     @staticmethod
-    def open_image(source):
+    def open_image(source: str) -> Image.Image:
+        """Open an image from a local path or a remote URL.
+
+        Args:
+            source (str): A filesystem path or an http(s) URL pointing at an image.
+
+        Returns:
+            Image.Image: A PIL image opened from the source.
+
+        Raises:
+            ValueError: If the source is neither a valid URL nor an existing path.
+        """
         if source.startswith("http://") or source.startswith("https://"):
             return Image.open(BytesIO(requests.get(source).content))
         elif os.path.exists(source):
@@ -127,7 +141,15 @@ class Qwen3VLProcessor():
     #     return (arr_c, q_a.reshape(inp_array.shape))
 
     @staticmethod
-    def quantize(inp_tensor: torch.Tensor):
+    def quantize(inp_tensor: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Quantize a float tensor into int8 values with per-block scales.
+
+        Args:
+            inp_tensor (torch.Tensor): The floating point tensor to quantize.
+
+        Returns:
+            tuple[torch.Tensor, torch.Tensor]: A tuple of (scales, quantized) arrays.
+        """
         # Ensure working copy
         arr_a = inp_tensor.view(-1, 64)  # reshape
         # Absolute values
@@ -153,6 +175,16 @@ class Qwen3VLProcessor():
 
     @staticmethod
     def dequantize(quantized: np.ndarray, scales: np.ndarray, shape: tuple) -> np.ndarray:
+        """Dequantize int8 values back to floating point using the given scales.
+
+        Args:
+            quantized (np.ndarray): The int8 quantized array.
+            scales (np.ndarray): The per-block scale factors.
+            shape (tuple): The desired output shape.
+
+        Returns:
+            np.ndarray: The dequantized floating point array.
+        """
         # divide by 2**scale in order to  dequantize
         q_new = quantized.reshape(int(quantized.size / 64), 64)
         out = scales.reshape(-1, 1)

@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Pydantic-based configurations for the Ara inference application."""
 
 from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional, Any
@@ -10,6 +11,8 @@ import os
 
 
 class PostProcessConfig(BaseModel):
+    """Configuration for generation post-processing parameters."""
+
     pad_token_id: int
     eos_token_id: int
     bos_token_id: int
@@ -30,6 +33,7 @@ class PostProcessConfig(BaseModel):
     @field_validator("temperature")
     @classmethod
     def validate_temperature(cls, v: float) -> float:
+        """Validate that temperature stays within the [0, 1] range."""
         if not 0 <= v <= 1:
             raise ValueError("Temperature must be between 0 and 1")
         return v
@@ -37,12 +41,15 @@ class PostProcessConfig(BaseModel):
     @field_validator("top_p")
     @classmethod
     def validate_top_p(cls, v: float) -> float:
+        """Validate that top_p stays within the [0, 1] range."""
         if not 0 <= v <= 1:
             raise ValueError("Top_p must be between 0 and 1")
         return v
 
 
 class AppConfig(BaseModel):
+    """Configuration describing the application runtime paths and device."""
+
     inference_device: Literal["MOCK", "ARA2"]
     tokenizer_path: str
     lookup_table_path: str
@@ -56,6 +63,14 @@ class AppConfig(BaseModel):
     )
     @classmethod
     def validate_paths(cls, v: str) -> str:
+        """Expand and absolutize a path from the configuration.
+
+        Args:
+            v (str): The raw path string.
+
+        Returns:
+            str: The absolutized, expanded path, or the original value if empty.
+        """
         if v:  # Only process non-empty paths
             absolute_path = os.path.abspath(os.path.expanduser(v))
             return absolute_path
@@ -63,6 +78,8 @@ class AppConfig(BaseModel):
 
 
 class Config(BaseModel):
+    """Top-level configuration combining post-processing and application settings."""
+
     postprocess: PostProcessConfig
     app: AppConfig
 

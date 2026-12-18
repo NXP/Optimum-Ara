@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Default configuration constants for the Ara inference runtime."""
 
 DEFAULT_CONFIG_NAME = "config.json"
 DEFAULT_GENERATION_CONFIG_NAME = "generation_config.json"

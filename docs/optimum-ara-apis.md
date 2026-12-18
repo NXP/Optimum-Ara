@@ -1,6 +1,6 @@
 # Optimum Ara APIs
 
-Optimum-Ara is an extenstion of HuggingFace Transformers library with support for Ara Accelarator to enable High Performance AI at Edge.
+Optimum-Ara is an extension of HuggingFace Transformers library with support for Ara Accelerator to enable High Performance AI at Edge.
 
 
 Below is the list of Enabled Classes: 
@@ -8,7 +8,6 @@ Below is the list of Enabled Classes:
 Task Based Classes:
 - [AutoModelForCausalLM](#automodelforcausallm)
 - [AutoModelForImageTextToText](#automodelforimagetexttotext)
-- [AutoModelForVision2Seq](#automodelforvision2seq)
 - [AutoModelForSpeechSeq2Seq](#automodelforspeechseq2seq)
 
 Other Classes:
@@ -40,18 +39,6 @@ The **AutoModelForImageTextToText** class will automatically select correct `Ara
 - [AraQwen2_5_ImageForConditionalGeneration](./models/ara_qwen2.5_classes.md#araqwen2_5_imageforconditionalgeneration)
 
 For more details see [AutoModelForImageTextToText](./models/ara_auto_class.md#automodelforimagetexttotext)
-
-## AutoModelForVision2Seq
-
-**AutoModelForVision2Seq** class is imported from `transformers`. 
-when importing `optimum.ara` we will register following classes with **AutoModelForVision2Seq**
-
-The **AutoModelForVision2Seq** class will automatically select correct `AraModel` class based on `model_type` in `config.json` file.
-
-- [AraLlavaForConditionalGeneration](./models/ara_llava_classes.md#arallavaforconditionalgeneration)
-- [AraQwen2_5_VLForConditionalGeneration](./models/ara_qwen2.5_classes.md#araqwen2_5_vlforconditionalgeneration)
-
-For more details see [AutoModelForVision2Seq](./models/ara_auto_class.md#automodelforvision2seq)
 
 ## AutoModelForSpeechSeq2Seq
 

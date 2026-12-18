@@ -5,7 +5,7 @@
     "interface_named_pipe": "//./pipe/proxy_pipe",
     "interface_port": 5000,
     "interface_socket_file": "/var/run/proxy.sock",
-    "interface_type": "SOCKET"
+    "interface_type": "IPV4"
   },
   "model_type": "ara_qwen"
 }

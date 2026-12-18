@@ -1,6 +1,5 @@
-# Copyright (c) 2025, Kinara, Inc. All rights reserved.
-# Copyright 2025-2026 NXP
-# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2025-2026, Kinara, Inc. All rights reserved.
+"""Whisper speech-to-text model implementation for Ara inference."""
 
 from ...modeling_seq2seq import AraModelForSpeechSeq2Seq
 from .configuration_whisper import AraWhisperConfig
@@ -9,6 +8,7 @@ from typing import Optional, Tuple, Union, Any, List
 import torch.nn as nn
 import numpy as np
 import soundfile as sf
+import logging
 
 from transformers import GenerationConfig
 from transformers.generation import LogitsProcessorList, StoppingCriteriaList
@@ -20,23 +20,21 @@ from optimum.ara.generation.configuration_utils import AraGenerationConfig
 class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
     """ARA-specific Whisper model wrapper.
 
-    Minimal class-level documentation; detailed docs are provided on each
-    method.
+    All positional and keyword args are forwarded to the
+    :class:`AraModelForSpeechSeq2Seq` initializer which performs model and
+    session initialization.
+
+    Attributes:
+        config_class: The config class used for automatic configuration resolution.
+
+    Args:
+        *args (object): Forwarded to the parent class.
+        **kwargs (object): Forwarded to the parent class.
     """
 
     config_class = AraWhisperConfig
 
-    def __init__(self, *args, **kwargs):
-        """Initialize the Ara Whisper model wrapper.
-
-        All positional and keyword args are forwarded to
-        :class:`AraModelForSpeechSeq2Seq` initializer which performs model and
-        session initialization.
-
-        Args:
-            *args: forwarded to parent class.
-            **kwargs: forwarded to parent class.
-        """
+    def __init__(self, *args: object, **kwargs: object):
         super().__init__(*args, **kwargs)
         self.fixed_config = [50258, 50259, 50359, 50363]  # start, eng, transcribe, no timestamps
 
@@ -56,6 +54,28 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
         custom_generate: Optional[str] = None,
         **kwargs,
     ) -> Union[GenerateEncoderDecoderOutput, torch.LongTensor, Any]:
+        """Generate transcription text from the provided audio features.
+
+        Args:
+            input_features (Optional[torch.Tensor]): Audio features for the encoder.
+            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]): Generation
+                configuration to use.
+            logits_processor (Optional[LogitsProcessorList]): Custom logits processor list.
+            stopping_criteria (Optional[StoppingCriteriaList]): Stopping criteria list.
+            prefix_allowed_tokens_fn (Optional[Any]): Optional function to constrain allowed tokens.
+            synced_gpus (Optional[bool]): Whether to synchronize GPUs during generation.
+            assistant_model (Optional[Any]): Optional assistant model for assisted generation.
+            streamer (Optional[BaseStreamer]): Optional streamer for progressive output.
+            negative_prompt_ids (Optional[torch.Tensor]): Negative prompt token ids.
+            negative_prompt_attention_mask (Optional[torch.Tensor]): Attention mask for negative prompts.
+            use_model_defaults (Optional[bool]): Whether to use model defaults for generation.
+            custom_generate (Optional[str]): Optional custom generation identifier.
+            **kwargs: Additional keyword arguments forwarded to the parent generate.
+
+        Returns:
+            Union[GenerateEncoderDecoderOutput, torch.LongTensor, Any]: The generated output tokens or a
+                generation output object.
+        """
         return super().generate(
             inputs=input_features,
             generation_config=generation_config,
@@ -72,7 +92,9 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
             **kwargs,
         )
 
-    def quantize(self, input_features):
+    def quantize(
+        self, input_features: torch.Tensor
+    ) -> Tuple[np.ndarray, np.ndarray]:
         """Quantize a floating-point tensor to int8 representation with scales.
 
         The quantization used here is a custom per-block scheme that groups
@@ -80,18 +102,13 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
         block plus an int8 quantized data array.
 
         Args:
-            tensor (torch.Tensor): The floating point input tensor. Can be on
+            input_features (torch.Tensor): The floating point input tensor. Can be on
                 any device; it will be moved to CPU for numpy conversion.
 
         Returns:
-            tuple(numpy.ndarray, numpy.ndarray): A pair (scales, quantized)
-            where `scales` is an int8 array of per-block scale metadata and
-            `quantized` is an int8 array with the same shape as `tensor`.
-
-        Notes:
-            - This function intentionally returns numpy arrays (not tensors)
-                because downstream code concatenates and sends raw bytes to
-                the Ara device.
+            Tuple[np.ndarray, np.ndarray]: A pair (scales, quantized) where `scales` is an
+                int8 array of per-block scale metadata and `quantized` is an int8 array with
+                the same shape as the input tensor.
         """
 
         actual_input_features = input_features.clone().cpu().detach().numpy()
@@ -101,6 +118,14 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
         return (actual_input_features, actual_input_features_scales)
 
     def pad_tokens(self, input_array: np.ndarray) -> np.ndarray:
+        """Pad or truncate the token array to the model's maximum token length.
+
+        Args:
+            input_array (np.ndarray): Input token ids array.
+
+        Returns:
+            np.ndarray: The padded or truncated token array.
+        """
         # llm_params_obj = self.core.dv_internal.model._model.llm_params.contents
         num_max_tokens = self.core.get_max_num_tokens() #1536
         pad_token = self.core.get_eos_token_id()
@@ -132,19 +157,7 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
     ) -> float:
-        """
-        Generates the first token using prompt processing.
-
-        Args:
-            input_array (np.ndarray): Input array.
-            output_array (np.ndarray): Output array.
-            num_tokens (int): Number of tokens in the prompt.
-
-        Returns:
-            dv_status_code: Status code of the inference.
-        """
-
-        """Prepare and run Ara prompt-processing for the first token.
+        """Generate the first token using prompt processing.
 
         This method performs any host-side pre-processing required when the
         generation configuration specifies that prompt processing should be
@@ -172,13 +185,16 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
                 tokens_to_skip).
 
         Returns:
-            dv_status_code: Status code returned from the Ara forward call.
+            float: The inference duration in seconds.
+
+        Raises:
+            ValueError: If generation_config is None.
         """
 
         skp_tokns = kwargs.pop("tokens_to_skip", 0)
         context_size = self.core.get_max_num_tokens()
         embedding_size = self.core.get_embedding_size()
-        # print(f'hidden_sizes: {hidden_sizes}, context_size: {context_size}')
+        logging.debug(f'embedding_size: {embedding_size}, context_size: {context_size}')
         if generation_config is None:
             raise ValueError("generation_config cannot be None")
         
@@ -236,18 +252,6 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
     ) -> Tuple[Any, float]:
-        """
-        Generates the next token(s) using token generation inference.
-
-        Args:
-            input_array (np.ndarray): Input array.
-            output_array (np.ndarray): Output array.
-            num_valid_tokens (int): Number of valid tokens.
-            active_tokens (int): Index for the next token.
-
-        Returns:
-            Tuple of status code and inference request object.
-        """
         """Generate next token(s) using the Ara token-generation kernel.
 
         This function prepares any host-side inputs required when
@@ -268,12 +272,12 @@ class AraModelForWhisper(AraModelForSpeechSeq2Seq, WhisperGenerationMixin):
                 device kernel.
             generation_config (Optional[AraGenerationConfig]): Generation
                 configuration flags used to decide pre/post MCP steps.
+            **kwargs: Additional keyword arguments passed through.
 
         Returns:
-            tuple: (status, inf_req_obj, infer_time) where `status` is a
-            dv_status_code, `inf_req_obj` is the device-inference request
-            structure (if any) and `infer_time` is inference duration in
-            seconds (or device-reported time).
+            Tuple[Any, float]: A tuple of (inf_req_obj, infer_time) where
+                `inf_req_obj` is the device-inference request structure (if
+                any) and `infer_time` is the inference duration in seconds.
         """
 
         status, inf_req_obj, infer_time = self.core.forward(

@@ -41,8 +41,8 @@ Establishes a connection with the Ara device and loads the model on it.
 ### Raises:
 
 - `ValueError`:
-    - Raised when the parameters combination use_cache=False, use_merged=True" is not supported. To use a merged decoder, past key values must be used.
-    - 	All of `model_id`, `file_name`, and `config` are missing.
+    - Raised when the parameter combination `use_cache=False`, `use_merged=True` is not supported. To use a merged decoder, past key values must be used.
+    - Raised when `model_id`, `file_name`, and `config` are all missing.
 
 - `FileNotFoundError`:
     - Raised when none of the methods could find any DVM model file.
@@ -52,7 +52,7 @@ Establishes a connection with the Ara device and loads the model on it.
 
 ### Returns:
 
-returns **AraModelForSpeechSeq2Seq** class object.
+Returns **AraModelForSpeechSeq2Seq** class object.
 
 ### Example:
 
@@ -70,7 +70,7 @@ model = AraModelForSpeechSeq2Seq.from_pretrained(
 ## from_config()
 
 Instantiates the model from a model configuration object.
-Its specially useful when config parameters need to updated from script at runtime, like mode_dvm path etc.
+It is specially useful when config parameters need to be updated from script at runtime, like `mode_dvm` path etc.
 
 ```python
 def from_config(
@@ -112,6 +112,7 @@ model = AraModelForSpeechSeq2Seq.from_config(config)
 Generates text sequences for given input tokens and feature condition i.e. Image or Audio.
 
 ```python
+from transformers.generation.utils import GenerateEncoderDecoderOutput
 def generate(
     self,
     inputs: Optional[torch.Tensor] = None,
@@ -120,6 +121,7 @@ def generate(
     streamer: Optional[BaseStreamer] = None,
     **kwargs,
 ) -> Union[GenerateEncoderDecoderOutput, torch.LongTensor, Any]:
+    ...
 ```
 
 ### Arguments:
@@ -132,7 +134,7 @@ def generate(
 | `streamer (Optional[BaseStreamer])` | A streamer object used to handle streaming of generated tokens. Tokens are passed using `streamer.put(token_ids)`, and the streamer handles output processing. |
 | `**kwargs` | Other parameters used to customize generation behavior or apply model-specific settings |
 | `prompt_ids (Optional[torch.LongTensor])` | tokenized prompt input |
-| `forced_decoder_ids (Optional[List[int]])` | list of token ids used to control model behaviour. |
+| `forced_decoder_ids (Optional[List[int]])` | list of token IDs used to control model behaviour. |
 
 ### Returns:
 
@@ -142,7 +144,7 @@ Generates token IDs for the provided tensor/prompt.
 
 ```python
 from optimum.ara import AraModelForSpeechSeq2Seq, AraGenerationConfig  
-from transformers import AutoTokenizer  
+from transformers import AutoConfig, AutoProcessor, TextStreamer  
 
 model_path: str = "model path"
 audio_path: str = "audio file path"
@@ -150,17 +152,16 @@ prompt: str = "transcribe English: "
 
 # Load the model
 config = AutoConfig.from_pretrained(model_path)
-model = AraModelForWhisper.from_config(config)
+model = AraModelForSpeechSeq2Seq.from_config(config)
 
 # Prepare audio
 processor = AutoProcessor.from_pretrained("openai/whisper-medium")
-audio_tensor, sr = load_audio(audio_path)
-input_features = processor({"array": audio_tensor, "sampling_rate": sr}, return_tensors="pt").input_features
-forced_decoder_ids = get_forced_decoder_ids(processor)
+input_features = processor(audio_path, return_tensors="pt").input_features
 prompt_ids = processor.tokenizer(prompt, return_tensors="pt").input_ids
+forced_decoder_ids = processor.get_decoder_prompt_ids(language="english", task="transcribe")
 
 # Streamer for real-time output
-streamer = TextStreamer(processor)
+streamer = TextStreamer(processor.tokenizer)
 
 # Generate transcription
 model.generate(

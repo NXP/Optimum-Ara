@@ -11,7 +11,7 @@ We have added two LlaMA specific classes.
 **AraLlamaConfig** is a configuration class that extends `AraPretrainedConfig` (which extends transformers **PretrainedConfig** class) with `ara llama` specific configuration parameters.
 
 ```json
-model_type = "ara_llama"
+{ "model_type": "ara_llama" }
 ```
 
 Checkout `AraPretrainedConfig` class for more info, refer [AraPretrainedConfig](../base_classes/ara_pretrained_config.md).

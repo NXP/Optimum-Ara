@@ -1,6 +1,6 @@
 # AraPretrainedConfig APIs
 
-To use **AraPretrainedConfig** class, we import it from `optimum.ara` in the below mentioned way.
+To use **AraPretrainedConfig** class, we import it from `optimum.ara` as follows.
 
 ```python
 
@@ -9,11 +9,11 @@ from optimum.ara import AraPretrainedConfig
 ```
 **AraPretrainedConfig** extends `PretrainedConfig` class with `ara` specific config parameters.
 
-Model Specific config classes can extent **AraPretrainedConfig**  class to add more model specific config parameters.
+Model Specific config classes can extend **AraPretrainedConfig** class to add more model specific config parameters.
 
 Following is ara specific config params which are required for `optimum.ara` and present in  **AraPretrainedConfig**.
 
-We have choosen an approch which keeps `ara` specifc config seprate from transformer config params for clarity.
+We have chosen an approach which keeps `ara` specific config separate from transformer config params for clarity.
 
 ```json
 {
@@ -35,10 +35,10 @@ We have choosen an approch which keeps `ara` specifc config seprate from transfo
 | Parameters | Description |
 | --------- | ----------- |
 | `dvm_path` | Path to LLM model dvm file we want to use. |
-| `interface_ip_address` | IP Address set in proxy_config.yaml (IP Address use by proxy service), Its used only if `interface_type` is set to `IPV4` |
-| `interface_port` | named_pipe set in proxy_config.yaml, Its used only if `interface_type` is set to `IPV4` |
-| `interface_socket_file` | (Only Linux) socket_file set in proxy_config.yaml, Its used only if `interface_type` is set to `SOCKET` |
-| `interface_named_pipe (unsupport for now)`  | (Only Windows) named_pipe set in proxy_config.yaml, Its used only if `interface_type` is set to `NAMED_PIPE` |
+| `interface_ip_address` | IP Address set in proxy_config.yaml (IP Address used by proxy service), It is used only if `interface_type` is set to `IPV4` |
+| `interface_port` | named_pipe set in proxy_config.yaml, It is used only if `interface_type` is set to `IPV4` |
+| `interface_socket_file` | (Only Linux) socket_file set in proxy_config.yaml, It is used only if `interface_type` is set to `SOCKET` |
+| `interface_named_pipe (unsupported for now)`  | (Only Windows) named_pipe set in proxy_config.yaml, It is used only if `interface_type` is set to `NAMED_PIPE` |
 | `interface_type` | interface_type set in proxy_config.yaml (interface on which proxy is running), options `IPV4`, `SOCKET`, `NAMED_PIPE` |
 
 
@@ -63,8 +63,8 @@ Loads a configuration from a directory containing a config.json file, with optio
 
 | Arguments | Description |
 | --------- | ----------- |
-| `pretrained_model_name_or_path(Union[str, os.PathLike])` | Can be a string, the model id of a pretrained model configuration, a directory path with a JSON config file. |
-| `**kwargs` | config values can provided in function call itself to overwite values read from config.json |
+| `pretrained_model_name_or_path(Union[str, os.PathLike])` | Can be a string, the model ID of a pretrained model configuration, a directory path with a JSON config file. |
+| `**kwargs` | config values can be provided in function call itself to overwrite values read from config.json |
 
 ### Returns:
 
@@ -97,7 +97,7 @@ def from_dict(
     cls, 
     config_dict, 
     **unused_kwargs
-    )
+    ):
 ```
 ### Arguments:
 

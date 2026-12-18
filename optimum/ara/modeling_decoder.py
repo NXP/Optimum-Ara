@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Causal LM decoder model for Ara text generation."""
 
 import os
 from copy import deepcopy
@@ -30,8 +31,22 @@ from .generation.logits_process import LogitsDequantizer
 
 
 class AraModelForCausalLM(AraModel, GenerationMixin):
-    """
-    AraModelForCausalLM is a wrapper for causal language modeling using Ara models.
+    """Causal language model for text generation on Ara devices.
+
+    Attributes:
+        auto_model_class:
+        main_input_name:
+        stateful:
+        pad_token_id:
+        generation_config (AraGenerationConfig):
+
+    Args:
+        model_path (Union[Path, str]): Path to the model file.
+        config (AraPretrainedConfig): Model configuration.
+        generation_config (AraGenerationConfig): Generation configuration.
+        preprocessors (Optional[list]): List of preprocessors.
+        use_cache (Optional[bool]): Whether to use KV caching.
+        **kwargs: Additional keyword arguments.
     """
 
     auto_model_class = AutoModelForCausalLM
@@ -49,16 +64,6 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         use_cache: Optional[bool] = True,
         **kwargs,
     ):
-        """
-        Initialize the AraModelForCausalLM.
-
-        Args:
-            model_path (Union[Path, str]): Path to the model file.
-            config (AraPretrainedConfig): Model configuration.
-            preprocessors (Optional[list]): List of preprocessors.
-            use_cache (Optional[bool]): Whether to use KV caching.
-            **kwargs: Additional keyword arguments.
-        """
         super().__init__(
             model_path=model_path,
             config=config,
@@ -91,15 +96,23 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
     ) -> Dict[str, Any]:
-        """
-        Prepares input and output arrays for generation.
+        """Prepare input and output arrays for generation.
 
         Args:
-            input_ids (torch.LongTensor): Input token IDs.
-            generation_config (AraGenerationConfig): Generation configuration.
+            input_ids (Union[torch.LongTensor, np.ndarray]): Input token IDs.
+            past_key_values (Optional[Any]): Past key/value cache (unused).
+            attention_mask (Optional[torch.LongTensor]): Attention mask (unused).
+            inputs_embeds (Optional[Union[torch.FloatTensor, Tuple[torch.Tensor, torch.Tensor]]]):
+                Input embeddings (unused).
+            cache_position (Optional[torch.LongTensor]): Cache position (unused).
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            **kwargs: Additional keyword arguments.
 
         Returns:
-            Dict[str, Any]: Dictionary with input and output arrays.
+            Dict[str, Any]: Dict with input_array and output_array keys.
+
+        Raises:
+            ValueError: If generation_config is None.
         """
         if generation_config is None:
             raise ValueError("generation_config cannot be None")
@@ -128,7 +141,7 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         if is_host_specd == 1:
             output_size = 4 * vocab_size
 
-        logging.debug(f"output_size : {output_size}")
+        logging.debug(f"output buffer size : {output_size}")
 
         output_array = np.zeros(output_size, dtype=np.int32)
 
@@ -147,6 +160,19 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         input_embeds: Optional[np.ndarray] = None,
         **kwargs
     ) -> CausalLMOutputWithPast:
+        """Run a single forward pass, performing prefill or decode inference.
+
+        Args:
+            input_ids (Optional[np.ndarray]): Input token IDs.
+            input_embeds (Optional[np.ndarray]): Input embeddings.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            CausalLMOutputWithPast: CausalLMOutputWithPast containing logits.
+
+        Raises:
+            ValueError: If both input_ids and input_embeds are None.
+        """
         input_array = input_ids if input_ids is not None else input_embeds
         if input_array is None:
             raise ValueError("Either input_ids or input_embeds must be provided")
@@ -270,19 +296,20 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         num_active_tokens: int,
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
-    ):
-        """
-        Generates the first token using prompt processing.
+    ) -> Any:
+        """Generate the first token using prompt processing inference.
 
         Args:
             input_array (np.ndarray): Input array.
             output_array (np.ndarray): Output array.
-            num_tokens (int): Number of tokens in the prompt.
+            num_valid_tokens (int): Number of valid tokens in the prompt.
+            num_active_tokens (int): Number of active tokens in context.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            **kwargs: Additional options (tokens_to_skip).
 
         Returns:
-            dv_status_code: Status code of the inference.
+            Any: Status code from the inference call.
         """
-
         skp_tokns = kwargs.pop('tokens_to_skip', 0)
         if (
             generation_config is not None and not generation_config.ara.target_prompt_pre_mcp
@@ -337,17 +364,21 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         num_active_tokens: int,
         generation_config: Optional[AraGenerationConfig] = None,
     ) -> Tuple[Any, Any, float]:
-        """
-        Generates the next token(s) using token generation inference.
+        """Generate the next token(s) using token generation inference.
 
         Args:
             input_array (np.ndarray): Input array.
             output_array (np.ndarray): Output array.
             num_valid_tokens (int): Number of valid tokens.
-            active_tokens (int): Index for the next token.
+            num_active_tokens (int): Number of active tokens in context.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
 
         Returns:
-            Tuple of status code and inference request object.
+            Tuple[Any, Any, float]:
+                Tuple of (status_code, infer_request, elapsed_seconds).
+
+        Raises:
+            ValueError: If generation_config is None.
         """
         if generation_config is None:
             raise ValueError("generation_config cannot be None")
@@ -405,23 +436,17 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         num_valid_tokens: Optional[int] = 1,
         is_first_token: bool = False,
     ) -> np.ndarray:
-        """
-        Extract the next tokens depending on MCP mode.
-        
-        - For first token: If target_prompt_post_mcp = 0 → device returned logits → apply local processors.
-        - For first token: If target_prompt_post_mcp = 1 → device returned token IDs → read from output_array.
-        - For next tokens: If target_token_post_mcp = 0 → device returned logits → apply local processors.
-        - For next tokens: If target_token_post_mcp = 1 → device returned token IDs → read from output_array.
+        """Extract next tokens from device output, applying MCP if needed.
 
         Args:
             output_array (np.ndarray): Raw device output buffer.
-            input_ids (np.ndarray): Current input IDs (for processors).
-            generation_config (AraGenerationConfig): Current gen config.
-            num_valid_tokens (int): Number of valid tokens when MCP=1.
+            input_ids (np.ndarray): Current input IDs for processors.
+            generation_config (AraGenerationConfig): Generation configuration.
+            num_valid_tokens (Optional[int]): Number of valid tokens when MCP=1.
             is_first_token (bool): Whether this is the first token generation.
-        
+
         Returns:
-            np.ndarray: Next tokens as int32 (shape: [num_tokens]).
+            np.ndarray: Next tokens as int32 array.
         """
         vocab_size = self.core.get_vocab_size()
         target_post_mcp = (
@@ -456,7 +481,7 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
 
 
     def _update_draft_tokens(self, draft_info: np.ndarray):
-        """Helper to find SpeculativeDecodingLogitsProcessor and update its draft tokens."""
+        """Update the speculative decoding logits processor with new draft tokens."""
         if not hasattr(self, "logits_processor") or self.logits_processor is None:
             return
             
@@ -486,7 +511,24 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         streamer: Optional["BaseStreamer"] = None,
         custom_logits_processor: Optional[CustomLogitsProcessor] = None,
         **kwargs,
-    ):
+    ) -> Union[torch.LongTensor, GenerateDecoderOnlyOutput]:
+        """Run the host-based speculative decoding generation loop.
+
+        Args:
+            inputs (Optional[np.ndarray]): Input token IDs.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            streamer (Optional[BaseStreamer]): Token streamer for incremental output.
+            custom_logits_processor (Optional[CustomLogitsProcessor]):
+                Custom processor for token selection.
+            **kwargs: Additional generation parameters.
+
+        Returns:
+            Union[torch.LongTensor, GenerateDecoderOnlyOutput]:
+                Generated token IDs or GenerateDecoderOnlyOutput.
+
+        Raises:
+            ValueError: If inputs or generation_config is None.
+        """
         pad_token_id = self.core.get_pad_token_id()
         eos_token_id = self.core.get_eos_token_id()
         num_max_tokens = self.core.get_max_num_tokens()
@@ -564,23 +606,23 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         num_valid_tokens = candidate_tokens.size + 1
         speculative_token_padding = 4 if is_speculative else 0
 
-        if generation_config.max_length > 0:
-            user_max_length = (
-                generation_config.max_length
+        if generation_config.max_new_tokens > 0:
+            user_max_new_tokens = (
+                generation_config.max_new_tokens
                 + numpy_inputs.size
                 + speculative_token_padding
             )
-            if user_max_length > num_max_tokens:
-                user_max_length = num_max_tokens
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
         else:
-            user_max_length = num_max_tokens
+            user_max_new_tokens = num_max_tokens
 
         while True:
             if self._stop_event.is_set():
                 logging.info("Stop Event Recieved!")
                 break
             if (
-                len(generated_list) + numpy_inputs.size + speculative_token_padding >= user_max_length
+                len(generated_list) + numpy_inputs.size + speculative_token_padding >= user_max_new_tokens
                 or any(token in eos_token_ls for token in selected_tokens)
             ):
                 break
@@ -652,9 +694,24 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         negative_prompt_ids: Optional[torch.Tensor] = None,
         negative_prompt_attention_mask: Optional[torch.Tensor] = None,
     ) -> LogitsProcessorList:
-        """
-        Overloaded method to retrieve logits processors, injecting custom processors
-        (LogitsDequantizer at the start, and Speculative/Sample processors at the end).
+        """Build the logits processor list with Ara-specific processors.
+
+        Args:
+            generation_config (GenerationConfig): Generation configuration.
+            input_ids_seq_length (Optional[int]): Length of input sequence.
+            encoder_input_ids (Optional[torch.LongTensor]): Encoder input IDs.
+            prefix_allowed_tokens_fn (Optional[Callable[[int, torch.Tensor], List[int]]]):
+                Prefix constraint function.
+            logits_processor (Optional[LogitsProcessorList]):
+                Pre-existing processor list.
+            device (Optional[str]): Target device.
+            model_kwargs (Optional[Dict[str, Any]]): Model keyword arguments.
+            negative_prompt_ids (Optional[torch.Tensor]): Negative prompt IDs.
+            negative_prompt_attention_mask (Optional[torch.Tensor]):
+                Negative prompt mask.
+
+        Returns:
+            LogitsProcessorList: Logits processors with dequantizer and sampling.
         """
         # Call super to get the standard transformers processors
         kwargs: Dict[str, Any] = dict(
@@ -710,24 +767,30 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         custom_generate: Optional[Union[str, Callable]] = None,
         **kwargs,
     ) -> Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]:
-        """
-        Generates text sequences given input tokens.
+        """Generate text sequences from input tokens.
 
         Args:
-            inputs (Optional[torch.Tensor]): Input tensor.
-            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]): Generation configuration.
+            inputs (Optional[torch.Tensor]): Input token tensor.
+            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]):
+                Generation configuration.
             logits_processor (Optional[LogitsProcessorList]): Custom logits processors.
-            stopping_criteria (Optional[StoppingCriteriaList]): Custom stopping criteria.
-            prefix_allowed_tokens_fn (Optional[Callable]): Function to constrain generation.
+            stopping_criteria (Optional[StoppingCriteriaList]):
+                Custom stopping criteria.
+            prefix_allowed_tokens_fn (Optional[Any]): Function to constrain generation.
             synced_gpus (Optional[bool]): Whether to sync GPUs.
             assistant_model (Optional[Any]): Assistant model for speculative decoding.
-            streamer (Optional[BaseStreamer]): Streamer for output tokens.
+            streamer (Optional[BaseStreamer]): Token streamer for incremental output.
             negative_prompt_ids (Optional[torch.Tensor]): Negative prompt IDs.
-            negative_prompt_attention_mask (Optional[torch.Tensor]): Negative prompt mask.
-            **kwargs: Additional generation parameters (e.g., input_ids, custom_logits_processor).
+            negative_prompt_attention_mask (Optional[torch.Tensor]):
+                Negative prompt mask.
+            use_model_defaults (Optional[bool]): Whether to use model defaults.
+            custom_generate (Optional[Union[str, Callable]]):
+                Custom generation function.
+            **kwargs: Additional parameters (input_ids, custom_logits_processor).
 
         Returns:
-            Union[GenerateDecoderOnlyOutput, torch.LongTensor]: Generated token IDs.
+            Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]:
+                Generated token IDs or GenerateDecoderOnlyOutput.
         """
         self._ttft = 0
         self._token_generation_time = 0
@@ -758,12 +821,13 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
             # put input token ids, as expected from HF
             # if skip prompt is true, first put will be ignored.
             streamer.put(numpy_inputs)
-        
+
         # updates generation variables according to the generation config sent or kwargs
         generation_config, _ = self._prepare_generation_config(
             generation_config, **kwargs
         )
-        
+        logging.debug(generation_config.__dict__)
+
         self.logits_processor = (
             logits_processor
             if logits_processor is not None
@@ -897,23 +961,31 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
 
         speculative_token_padding = 4 if is_speculative else 0
 
-        if generation_config.max_length > 0:
-            user_max_length = (
+        if generation_config.max_new_tokens > 0:
+            user_max_new_tokens = (
+                generation_config.max_new_tokens
+                + numpy_inputs.size
+                + speculative_token_padding
+            )
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
+        elif generation_config.max_length > 0:
+            user_max_new_tokens = (
                 generation_config.max_length
                 + numpy_inputs.size
                 + speculative_token_padding
             )
-            if user_max_length > num_max_tokens:
-                user_max_length = num_max_tokens
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
         else:
-            user_max_length = num_max_tokens
+            user_max_new_tokens = num_max_tokens
 
         while True:
             if self._stop_event.is_set():
                 logging.info("Stop Event Recieved!")
                 break
             if (
-                len(generated_list) + numpy_inputs.size + speculative_token_padding >= user_max_length
+                len(generated_list) + numpy_inputs.size + speculative_token_padding >= user_max_new_tokens
                 or any(token in eos_token_ls for token in valid_tokens)
             ):
                 break
@@ -1020,15 +1092,24 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
             return GenerateDecoderOnlyOutput(sequences=output_torch)
         return output_torch
 
-    def _reorder_cache(self, past_key_values, beam_idx):
+    def _reorder_cache(self, past_key_values: Any, beam_idx: Any):
+        """Reorder cache for beam search — not supported on Ara.
+
+        Args:
+            past_key_values (Any): Past key/value cache.
+            beam_idx (Any): Beam index for reordering.
+
+        Raises:
+            NotImplementedError: Beam search reordering is unsupported.
+        """
         raise NotImplementedError
 
-    def get_generation_timing(self):
-        """
-        Get timing information from the last generation.
+    def get_generation_timing(self) -> Optional[Dict[str, float]]:
+        """Return timing information from the last generation.
 
         Returns:
-            dict: Dictionary containing ttft, total_time, and calculated token_rate
+            Optional[Dict[str, float]]:
+                Dict with ttft, total_time, and subsequent_time, or None if unavailable.
         """
         if not hasattr(self, '_ttft') or not hasattr(self, '_subsequent_start'):
             return None
@@ -1047,25 +1128,18 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         *args,
         **kwargs,
     ) -> "AraModelForCausalLM":
-        """
-        Loads a pretrained AraModelForCausalLM from disk.
+        """Load a pretrained AraModelForCausalLM from disk or the Hugging Face Hub.
 
         Args:
-            pretrained_model_name_or_path (Union[str, Path, os.PathLike]): Model identifier or path containig config.json and generation_config.json.
-            config (Optional[Union[PretrainedConfig, AraPretrainedConfig]]): Model configuration.
-            
-            *args: forwarded to parent class.
-            **kwargs: Additional arguments (e.g., use_cache, file_name).
-
-            revision (`str`, *optional*, defaults to `"main"`):
-                The specific model version to use. It can be a branch name, a tag name, or a commit id, since we use a
-                git-based system for storing models and other artifacts on huggingface.co, so `revision` can be any
-                identifier allowed by git.
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]):
+                Model ID or path containing config and DVM files.
+            config (Optional[AraPretrainedConfig]): Pre-loaded model configuration.
+            *args: Additional positional arguments (unused).
+            **kwargs: Arguments including device_map, use_cache, file_name, revision.
 
         Returns:
-            AraModelForCausalLM: Loaded model instance.
+            AraModelForCausalLM: Loaded AraModelForCausalLM instance.
         """
-
         device_map = kwargs.pop("device_map", None)
         max_memory = kwargs.pop("max_memory", None)
         
@@ -1112,16 +1186,17 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
         return init_cls
 
     @classmethod
-    def from_config(cls, config: AraPretrainedConfig, **kwargs):
-        """
-        Instantiates the model from a model configuration object.
+    def from_config(
+        cls, config: AraPretrainedConfig, **kwargs
+    ) -> "AraModelForCausalLM":
+        """Instantiate the model from a model configuration object.
 
         Args:
             config (AraPretrainedConfig): Model configuration.
-            **kwargs: Additional arguments.
+            **kwargs: Additional arguments (e.g., device_map).
 
         Returns:
-            AraModelForCausalLM: Loaded model instance.
+            AraModelForCausalLM: Loaded AraModelForCausalLM instance.
         """
         pretrained_model_name_or_path = config.ara.dvm_path
         
@@ -1136,17 +1211,15 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
 
     @classmethod
     def _from_config(cls, config: AraPretrainedConfig, **kwargs):
-        """
-        Required for AutoConfig Integration
-        """
+        """Instantiate from config. Required for AutoConfig integration."""
         return cls.from_config(config, **kwargs)
 
-    def save_config(self, save_directory):
-        """
-        Saves the model configuration to the specified directory.
+    def save_config(self, save_directory: Union[str, Path, os.PathLike]):
+        """Save the model configuration to the specified directory.
 
         Args:
-            save_directory (str): Directory to save the configuration.
+            save_directory (Union[str, Path, os.PathLike]):
+                Directory path for saving config files.
         """
         os.makedirs(save_directory, exist_ok=True)
 

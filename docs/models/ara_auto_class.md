@@ -8,12 +8,11 @@ Config Classes:
 Task Based Model Classes:
 - [AutoModelForCausalLM](#automodelforcausallm)
 - [AutoModelForImageTextToText](#automodelforimagetexttotext)
-- [AutoModelForVision2Seq](#automodelforvision2seq)
 - [AutoModelForSpeechSeq2Seq](#automodelforspeechseq2seq)
 
 ## AutoConfig
 
-It takes a `config.json` file and returns model specific Config Class dependening upon `model_type` param set in `config.json` file.
+It takes a `config.json` file and returns model specific Config Class depending upon `model_type` param set in `config.json` file.
 
 ### Example
 
@@ -49,7 +48,7 @@ Below is the list of APIs:
 
 | Arguments | Description |
 | --------- | ----------- |
-| `pretrained_model_name_or_path ` | Specifies the path to a directory containing config.json file or HF Hub model id.|
+| `pretrained_model_name_or_path ` | Specifies the path to a directory containing config.json file or HF Hub model ID.|
 | `device_map` | `None`: use "auto" <br> `"auto"`: check all endpoints one by one for available dram  <br> `<int> or "ara:<int>`": load model on provided endpoint, space will not be checked in this case  <br> `[0, 1]`: list of endpoint for MCS (Multi Chip Shard) Model |
 
 #### Returns:
@@ -59,14 +58,14 @@ Loads **SpecificPreTrainedModelType** model instance and returns a class object.
 #### Example
 ```python
 
-from transformers import AutoModelForCausalLM
+from transformers import AutoConfig, AutoModelForCausalLM
 from optimum import ara
 
 # provide path to local directory where config.json is present
 model = AutoModelForCausalLM.from_pretrained("<optimum-ara>/models/llama2-7b/")
 
 config = AutoConfig.from_pretrained("<optimum-ara>/models/llama2-7b/")
-config.ara.model_dvm = "<actual path>/model.dvm"
+config.ara.dvm_path = "<actual path>/model.dvm"
 model = AutoModelForCausalLM.from_config(config)
 
 ```
@@ -81,7 +80,7 @@ model = AutoModelForCausalLM.from_config(config)
 
 | Arguments | Description |
 | --------- | ----------- |
-| `config ` | use config object to load model, useful if you want to change any config param from app before loading the model, for example model_dvm path |
+| `config ` | use config object to load model, useful if you want to change any config param from app before loading the model, for example dvm_path |
 
 
 #### Returns:
@@ -89,11 +88,11 @@ Loads **SpecificPreTrainedModelType** model instance and returns a class object.
 
 #### Example
 ```python
-from transformers import AutoModelForCausalLM
+from transformers import AutoConfig, AutoModelForCausalLM
 from optimum import ara
 
 config = AutoConfig.from_pretrained("nxp/Qwen2.5-Coder-1.5B-Ara240")
-config.ara.model_dvm = "<actual path>/model.dvm"
+config.ara.dvm_path = "<actual path>/model.dvm"
 model = AutoModelForCausalLM.from_config(config)
 
 ```
@@ -114,34 +113,15 @@ APIs and their usage is same as [AutoModelForCausalLM](#automodelforcausallm)
 #### Example
 ```python
 
-from transformers import AutoModelForImageTextToText
+from transformers import AutoConfig, AutoModelForImageTextToText
 from optimum import ara
 
 # provide path to local directory where config.json is present
 model = AutoModelForImageTextToText.from_pretrained("<optimum-ara>/models/qwen2.5-image/")
 
 config = AutoConfig.from_pretrained("<optimum-ara>/models/qwen2.5-image/")
-config.ara.model_dvm = "<actual path>/model.dvm"
+config.ara.dvm_path = "<actual path>/model.dvm"
 model = AutoModelForImageTextToText.from_config(config)
-
-```
-
-## AutoModelForVision2Seq
-
-APIs and their usage is same as [AutoModelForCausalLM](#automodelforcausallm)
-
-#### Example
-```python
-
-from transformers import AutoModelForVision2Seq
-from optimum import ara
-
-# provide path to local directory where config.json is present
-model = AutoModelForVision2Seq.from_pretrained("<optimum-ara>/models/qwen2.5-vl/")
-
-config = AutoConfig.from_pretrained("<optimum-ara>/models/qwen2.5-vl/")
-config.ara.model_dvm = "<actual path>/model.dvm"
-model = AutoModelForVision2Seq.from_config(config)
 
 ```
 
@@ -152,14 +132,14 @@ APIs and their usage is same as [AutoModelForCausalLM](#automodelforcausallm)
 #### Example
 ```python
 
-from transformers import AutoModelForSpeechSeq2Seq
+from transformers import AutoConfig, AutoModelForSpeechSeq2Seq
 from optimum import ara
 
 # provide path to local directory where config.json is present
 model = AutoModelForSpeechSeq2Seq.from_pretrained("<optimum-ara>/models/whisper/")
 
 config = AutoConfig.from_pretrained("<optimum-ara>/models/whisper/")
-config.ara.model_dvm = "<actual path>/model.dvm"
+config.ara.dvm_path = "<actual path>/model.dvm"
 model = AutoModelForSpeechSeq2Seq.from_config(config)
 
 ```

@@ -22,7 +22,7 @@ Following config params are addition to params already present in **AraPretraine
     "input_scale_path": "./models/qwen2.5_vl/vision_encoder/inputs/layer1-input_0_scale-1_input_dv.dat",
     "rope_table_path": "./models/qwen2.5_vl/vision_encoder/inputs/layer2-rope_table-2_input_dv.dat"
     },
-"model_type": "ara_qwen_vl",
+"model_type": "ara_qwen_vl"
 }
 ```
 
@@ -53,7 +53,7 @@ config = AraQwen2_5VLConfig.from_pretrained("./models/qwen2.5-vl/")
     2. Language model handles text generation with merged video+text embeddings.
 
 User APIs are as parent class.
-checkout [AraModelForVisualCausalLM](../base_classes/ara_model_for_visual_language.md#aramodelforvisualcausallm)
+Check out [AraModelForVisualCausalLM](../base_classes/ara_model_for_visual_language.md#aramodelforvisualcausallm)
 
 ### Example:
 
@@ -68,7 +68,7 @@ model = AraQwen2_5_VLForConditionalGeneration.from_pretrained("./models/qwen2.5-
 
 The **Qwen2_5_VLProcessor** extends transformers `Qwen2_5_VLProcessor`.
 
-**Qwen2_5_VLProcessor** overwrites `apply_chat_template` function to validate `fps` and `resized dimentions` against supported values.
+**Qwen2_5_VLProcessor** overwrites `apply_chat_template` function to validate `fps` and `resized dimensions` against supported values.
 
 ```python
 # Processing parameters with constants
@@ -79,7 +79,10 @@ FPS = 2
 ### Example
 
 ```python
+from typing import Any, List, cast
+
 from optimum.ara import Qwen2_5_VLProcessor
+from qwen_vl_utils import process_vision_info
 
 VIDEO_PATH = "path to video file"
 PROMPT = "Describe this video briefly"
@@ -128,6 +131,7 @@ from qwen_vl_utils import process_vision_info
 from transformers import AutoProcessor
 
 processor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-3B-Instruct")
+IMAGE_PATH = "path to image file"
 image = Image.open(IMAGE_PATH)
 prompt = "Describe this image."
 messages = [
@@ -178,4 +182,4 @@ To know more about the AraPretrainedConfig class, refer [AraPretrainedConfig](..
     2. Language model handles text generation with merged image+text embeddings.
 
 User APIs are as parent class.
-checkout [AraModelForVisualCausalLM](../base_classes/ara_model_for_visual_language.md#aramodelforvisualcausallm)
+Check out [AraModelForVisualCausalLM](../base_classes/ara_model_for_visual_language.md#aramodelforvisualcausallm)

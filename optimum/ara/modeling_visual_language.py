@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Visual language model base class for Ara, supporting image and video multimodal inference."""
 
 from torch import Tensor
 import os
@@ -36,13 +37,25 @@ logging.getLogger("torchvision").setLevel(logging.WARNING)
 
 
 class AraModelForVisualCausalLM(AraModelForCausalLM):
-    """
-    Base class for visual language models (LLaVA, Qwen-VL, etc.).
+    """Base class for visual language models (LLaVA, Qwen-VL, etc.).
 
     Provides common functionality for vision-language models including:
     - Image processing and feature extraction
     - Vision-language fusion
     - Quantization utilities
+
+    Attributes:
+        NUM_TKNS_PER_FRAME (int): Number of tokens generated per video frame.
+        PATCH_SIZE (int): Size of a vision patch.
+        vision_token_id (int): Token ID used to mark vision content.
+        is_image_model (bool): Whether the model processes image inputs.
+        is_multimodal_model (bool): Whether the model handles multimodal inputs.
+
+    Args:
+        model_path (Any): Path to the model directory.
+        config (Any): Model configuration.
+        generation_config (Any): Generation configuration.
+        **kwargs (Any): Additional arguments passed to parent class.
     """
 
     NUM_TKNS_PER_FRAME: int = 0
@@ -53,20 +66,11 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
 
     def __init__(
         self,
-        model_path: Union[Path, str],
-        config,
-        generation_config,
-        **kwargs,
+        model_path: Any,
+        config: Any,
+        generation_config: Any,
+        **kwargs: Any,
     ):
-        """
-        Initialize visual language model.
-
-        Args:
-            session: Session for model management (LLaVASession, etc.)
-            model_path: Path to the model directory
-            config: Model configuration
-            **kwargs: Additional arguments
-        """
         super().__init__(
             model_path=model_path,
             config=config,
@@ -83,6 +87,7 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         self._vision_encoder_cache: Optional[Tuple[int, torch.Tensor, Any]] = None
 
     def load_components(self):
+        """Load model components including quantization constants, embeddings, and vision model inputs."""
         # Load components
         self._load_quantization_constants()
         # Load embeddings
@@ -97,13 +102,22 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         *args,
         **kwargs,
     ) -> "AraModelForVisualCausalLM":
-        """
-        VLM-specific from_pretrained that loads both LLM and vision models.
+        """Load both LLM and vision DVM models for VLM inference.
 
-        revision (`str`, *optional*, defaults to `"main"`):
-                The specific model version to use. It can be a branch name, a tag name, or a commit id, since we use a
-                git-based system for storing models and other artifacts on huggingface.co, so `revision` can be any
-                identifier allowed by git.
+        Args:
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]):
+                Model identifier or path with config.json and generation_config.json.
+            config (Optional[Union[PretrainedConfig, AraPretrainedConfig]]):
+                Optional model configuration override.
+            *args: Additional positional arguments forwarded to parent.
+            **kwargs: Additional arguments including device_map, max_memory, revision.
+
+        Returns:
+            AraModelForVisualCausalLM: Loaded model instance.
+
+        Raises:
+            TypeError: If config is not an AraPretrainedConfig.
+            ValueError: If config.ara is None.
         """
         device_map = kwargs.pop("device_map", None)
         max_memory = kwargs.pop("max_memory", None)
@@ -160,7 +174,19 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
     def _get_vision_dvm_path(
         cls,
         config: "AraPretrainedConfig"
-    ):
+    ) -> Path:
+        """Resolve the path to the vision model DVM file from the model config.
+
+        Args:
+            config (AraPretrainedConfig): The model configuration containing the
+                ``vision_model_path``.
+
+        Returns:
+            Path: The resolved path to the vision DVM file.
+
+        Raises:
+            ValueError: If the config is missing or no valid vision DVM path is found.
+        """
         if config is None:
             raise ValueError("config cannot be None")
         if config.ara is None:
@@ -182,8 +208,23 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         logging.info(f"Found vision dvm_file {vision_path}")
         return vision_path.resolve()
 
-    def load_vision_model(self, model_path: str, device_map, max_memory):
-        """Load vision model from file."""
+    def load_vision_model(
+        self,
+        model_path: str,
+        device_map: Optional[Union[str, dict, int, torch.device]],
+        max_memory: Optional[dict],
+    ) -> Any:
+        """Load vision model from file.
+
+        Args:
+            model_path (str): Path to the vision model file.
+            device_map (Optional[Union[str, dict, int, torch.device]]):
+                Device mapping for model loading.
+            max_memory (Optional[dict]): Maximum memory limit for model loading.
+
+        Returns:
+            Any: Result from loading the vision model.
+        """
         endpoint_id = self._handle_device_map(model_path, device_map, max_memory, vision_model=True)
         ret = self.core.load_vision_model(model_path, endpoint_id)
 
@@ -199,40 +240,55 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         # This will be implemented by subclasses if needed
         pass
 
-    def _get_num_image_tokens(self, pixel_values):
-        """Get the number of image tokens for the given pixel values."""
+    def _get_num_image_tokens(self, pixel_values: torch.Tensor):
+        """Get the number of image tokens for the given pixel values.
+
+        Args:
+            pixel_values (torch.Tensor): Image pixel values.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
+        """
         # This will be implemented by subclasses
         raise NotImplementedError
 
     def process(
-        self, image, conversation: list, new_image: bool = True, **kwargs
+        self, image: Any, conversation: list, new_image: bool = True, **kwargs
     ):
-        """
-        Process image and conversation for inference.
+        """Process image and conversation for inference.
 
         Args:
-            image: PIL Image to process
-            conversation: Conversation turns for chat template
-            new_image: Whether this is a new image
-            **kwargs: Additional processing arguments
+            image (Any): PIL Image to process.
+            conversation (list): Conversation turns for chat template.
+            new_image (bool): Whether this is a new image.
+            **kwargs: Additional processing arguments.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
         """
         # This will be implemented by subclasses
         raise NotImplementedError
 
     def encode(self):
-        """Encode the processed inputs."""
+        """Encode the processed inputs.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
+        """
         # This will be implemented by subclasses
         raise NotImplementedError
 
     def _get_image_features(self, pixel_values: torch.Tensor) -> torch.Tensor:
-        """
-        Extract image features using the vision model.
+        """Extract image features using the vision model.
 
         Args:
-            pixel_values: Image pixel values
+            pixel_values (torch.Tensor): Image pixel values.
 
         Returns:
-            Image features tensor
+            torch.Tensor: Extracted image features.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
         """
         # This will be implemented by subclasses
         raise NotImplementedError
@@ -240,15 +296,17 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
     def _merge_input_image_embeds(
         self, image_features: torch.Tensor, inputs_embeds: torch.Tensor
     ) -> torch.Tensor:
-        """
-        Merge image features with input embeddings.
+        """Merge image features with input embeddings.
 
         Args:
-            image_features: Image features tensor
-            inputs_embeds: Input embeddings tensor
+            image_features (torch.Tensor): Image features tensor.
+            inputs_embeds (torch.Tensor): Input embeddings tensor.
 
         Returns:
-            Merged embeddings tensor
+            torch.Tensor: Merged embeddings tensor.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
         """
         # This will be implemented by subclasses
         raise NotImplementedError
@@ -259,6 +317,18 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         feature_embeds: Union[torch.Tensor, "np.ndarray"],
         text_embeds: torch.Tensor,
     ) -> torch.Tensor:
+        """Merge feature embeddings into text embeddings using masked scatter.
+
+        Args:
+            mask_unsqueezed (torch.Tensor):
+                Boolean mask indicating positions to replace.
+            feature_embeds (Union[torch.Tensor, np.ndarray]):
+                Feature embeddings (torch.Tensor or np.ndarray).
+            text_embeds (torch.Tensor): Base text embeddings to merge into.
+
+        Returns:
+            torch.Tensor: Merged embeddings tensor.
+        """
         mask_expanded = mask_unsqueezed.expand_as(text_embeds)
         if isinstance(feature_embeds, np.ndarray):
             feature_embeds = torch.from_numpy(feature_embeds).to(text_embeds.device)
@@ -271,9 +341,25 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         input_ids: torch.Tensor, 
         feature_embeds: Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]], 
         text_embeds: Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]],
-        vision_token_id #TODO: type?
+        vision_token_id: Any,
     ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
-        """Merge multi-modal features."""
+        """Merge multi-modal features.
+
+        Args:
+            input_ids (torch.Tensor): Input token IDs tensor.
+            feature_embeds (Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]):
+                Feature embeddings (torch.Tensor or np.ndarray).
+            text_embeds (Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]):
+                Text embeddings tensor.
+            vision_token_id (Any): Vision token ID for masking.
+
+        Returns:
+            Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+                Merged embeddings tensor.
+
+        Raises:
+            ValueError: If vision features and tokens do not match.
+        """
         n_video_tokens = (input_ids == vision_token_id).sum().item()
         n_video_features = feature_embeds[0].shape[0]
 
@@ -336,21 +422,48 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
 
         return inputs_embeds, inputs_embeds_scales
 
-    def get_embeddings(self, ids: torch.LongTensor) -> torch.Tensor: # not needed, @naveen to confirm
-        """Get embeddings for token IDs."""
+    def get_embeddings(self, ids: torch.LongTensor):
+        """Get embeddings for token IDs.
+
+        Args:
+            ids (torch.LongTensor): Token IDs.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
+        """
         # This will be implemented by subclasses
         raise NotImplementedError
 
     def vision_inference(
         self, vision_inputs: torch.Tensor, num_frames: int
     ) -> Any:
-        """Perform vision inference."""
+        """Perform vision inference.
+
+        Args:
+            vision_inputs (torch.Tensor): Vision input tensor.
+            num_frames (int): Number of frames in the video.
+
+        Returns:
+            Any: The vision inference results.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
+        """
         # This will be implemented by subclasses
         raise NotImplementedError
 
     def _cached_vision_inference(
         self, vision_inputs: torch.Tensor, num_frames: int
     ) -> Any:
+        """Run vision inference with an encoder-side cache to skip identical inputs.
+
+        Args:
+            vision_inputs (torch.Tensor): The vision input tensor.
+            num_frames (int): The number of video frames.
+
+        Returns:
+            Any: The vision encoder output, served from cache when the inputs match.
+        """
         vision_inputs_for_cache = vision_inputs.detach().cpu().contiguous()
         cached = self._vision_encoder_cache
         if (
@@ -375,13 +488,26 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         output_ids: np.ndarray,
         active_tokens: int,
         valid_tokens: int,
-        infer_type,
+        infer_type: Any,
         tokens_to_skip: int = 0,
         **kwargs,
     ) -> tuple[Any, Optional[ModelOutput], float]:  # pyrefly: ignore
-        """
-        VLM-specific forward method that processes logits.
+        """Process a forward pass through the VLM with logits processing.
+
         Overrides the generic base class method to handle logits processing.
+
+        Args:
+            input_ids (np.ndarray): Input token IDs array.
+            output_ids (np.ndarray): Output array for inference results.
+            active_tokens (int): Number of active tokens in the context.
+            valid_tokens (int): Number of valid tokens for this inference step.
+            infer_type (Any): Inference type (prompt processing or token generation).
+            tokens_to_skip (int): Number of tokens to skip in processing.
+            **kwargs: Additional arguments forwarded to core.forward.
+
+        Returns:
+            tuple[Any, Optional[ModelOutput], float]:
+                Tuple of (status, inference request, inference time).
         """
         # Call the parent's forward method to get the raw inference
         status, inf_req, infer_time = self.core.forward(
@@ -396,7 +522,6 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         status, inf_req = self.core.process_inference_output(status, output_ids, inf_req)
         return status, inf_req, infer_time
 
-    # TODO: Not needed, naveen to confirm. Modeling decoders function must be used.
     def _generate_first_token(
         self,
         input_array: np.ndarray,
@@ -405,21 +530,22 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         num_active_tokens: int,
         generation_config: Optional[GenerationConfig] = None,
         **kwargs,
-    ) -> Any:
-        """
-        Generates the first token using prompt processing.
+) -> float:
+        """Generate the first token using prompt processing.
+
         VLM-specific implementation with tokens_to_skip calculation.
 
         Args:
-            input_array (np.ndarray): Input array.
-            output_array (np.ndarray): Output array.
+            input_array (np.ndarray): Input array for inference.
+            output_array (np.ndarray): Output array for inference results.
             num_valid_tokens (int): Number of valid tokens.
             num_active_tokens (int): Number of active tokens.
+            generation_config (Optional[GenerationConfig]): Generation configuration.
+            **kwargs: Additional arguments including tokens_to_skip.
 
         Returns:
-            dv_status_code: Status code of the inference.
+            float: Inference time in seconds.
         """
-
         # VLM-specific tokens_to_skip calculation
         # This should be overridden by specific VLM implementations
         tokens_to_skip = kwargs.pop('tokens_to_skip', 0)
@@ -429,7 +555,6 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
             if tokens_to_skip != 0
             else self.core.infer_type.DV_INFER_TYPE_LLM_PROMPT_PROCESSING
         )
-
 
         status, inf_req, infer_time = self.forward(
             input_array,
@@ -443,18 +568,33 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         return infer_time
 
     def _compute_video_num_frames(self, vision_inputs: torch.Tensor) -> int:
+        """Compute the number of video frames represented by the vision input tensor.
+
+        Args:
+            vision_inputs (torch.Tensor): The vision input tensor.
+
+        Returns:
+            int: The number of frames grouped in the input tensor.
+        """
         # patch_divisor = getattr(self, "PATCH_SIZE", 28)
         # Video models group frames (e.g. by 2)
         return vision_inputs.shape[0] // (self.NUM_TKNS_PER_FRAME * 2)
 
-    """
-        Add padding to `input_ids` so that the first occurrence of a vision token id
-            starts at an index that is a multiple of 128.
-        This is done since the rope table only works when the vision token ids start
-            at multiples of 128. We do this by padding the system prompt with space.
-        Returns (padded_input_ids, sys_prompt_len) tuple.
-    """
-    def _pad_until_vision_starts_at_multiple_of(self, input_ids: Tensor, vision_token_id, multiple=128):
+    def _pad_until_vision_starts_at_multiple_of(
+        self, input_ids: Tensor, vision_token_id: int, multiple: int = 128
+    ) -> Tensor:
+        """Pad input_ids so the first vision token starts at a multiple of 128.
+
+        RoPE tables require vision tokens to start at multiples of 128.
+
+        Args:
+            input_ids (Tensor): Input token IDs tensor.
+            vision_token_id (int): Token ID marking vision content.
+            multiple (int): Alignment multiple (default 128).
+
+        Returns:
+            Tensor: Padded input IDs tensor.
+        """
         if not vision_token_id:
             return input_ids
         
@@ -502,24 +642,35 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         custom_generate: Optional[Union[str, Callable]] = None,
         **kwargs
     ) -> Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]:
-        """
-        Generate text based on video and/or text input using custom generation loop.
+        """Generate text from video and/or text input using a custom generation loop.
 
         Args:
             inputs (Optional[torch.Tensor]): Input tensor.
-            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]): Generation configuration.
+            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]):
+                Generation configuration.
             logits_processor (Optional[LogitsProcessorList]): Custom logits processors.
-            stopping_criteria (Optional[StoppingCriteriaList]): Custom stopping criteria.
-            prefix_allowed_tokens_fn (Optional[Callable]): Function to constrain generation.
+            stopping_criteria (Optional[StoppingCriteriaList]):
+                Custom stopping criteria.
+            prefix_allowed_tokens_fn (Optional[Any]):
+                Function to constrain generation.
             synced_gpus (Optional[bool]): Whether to sync GPUs.
             assistant_model (Optional[Any]): Assistant model for speculative decoding.
             streamer (Optional[BaseStreamer]): Streamer for output tokens.
             negative_prompt_ids (Optional[torch.Tensor]): Negative prompt IDs.
             negative_prompt_attention_mask (Optional[torch.Tensor]): Negative prompt mask.
-            **kwargs: Additional generation parameters (e.g., input_ids, pixel_values_videos, pixel_values).
+            use_model_defaults (Optional[bool]): Whether to use model defaults.
+            custom_generate (Optional[Union[str, Callable]]):
+                Custom generation mode or callable.
+            **kwargs: Additional parameters including input_ids, pixel_values_videos,
+                pixel_values.
 
         Returns:
-            torch.Tensor: Generated sequences including input tokens, shape (batch_size, sequence_length)
+            Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]:
+                Generated sequences including input tokens or a
+                GenerateDecoderOnlyOutput dict.
+
+        Raises:
+            ValueError: If neither inputs nor input_ids is provided.
         """
         self._ttft = 0
         self._prefill_time = 0
@@ -755,19 +906,23 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         if streamer is not None:
             streamer.put(next_tokens.astype(np.int64))
 
-        if generation_config.max_length > 0:
-            user_max_length = generation_config.max_length + numpy_inputs.size
-            if user_max_length > num_max_tokens:
-                user_max_length = num_max_tokens
+        if generation_config.max_new_tokens is not None and generation_config.max_new_tokens > 0:
+            user_max_new_tokens = generation_config.max_new_tokens + numpy_inputs.size
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
+        elif generation_config.max_length > 0:
+            user_max_new_tokens = generation_config.max_length + numpy_inputs.size
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
         else:
-            user_max_length = num_max_tokens
+            user_max_new_tokens = num_max_tokens
 
         while True:
             if self._stop_event.is_set():
                 logging.info("Stop Called!")
                 break
             if (
-                len(generated_list) + numpy_inputs.size >= user_max_length
+                len(generated_list) + numpy_inputs.size >= user_max_new_tokens
                 or any(token in eos_token_ls for token in next_tokens)
             ):
                 break
@@ -828,12 +983,29 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         input_ids: Union[torch.LongTensor, np.ndarray],
         past_key_values: Optional[Any] = None,
         attention_mask: Optional[torch.LongTensor] = None,
-        inputs_embeds: Optional[Union[torch.Tensor, np.ndarray, Tuple[torch.Tensor, torch.Tensor]]] = None,
+        inputs_embeds: Optional[Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]] = None,
         cache_position: Optional[torch.LongTensor] = None,
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
     ) -> Dict[str, Any]:
+        """Prepare input/output arrays for VLM generation.
 
+        Args:
+            input_ids (Union[torch.LongTensor, np.ndarray]): Input token IDs.
+            past_key_values (Optional[Any]): Past key values (unused).
+            attention_mask (Optional[torch.LongTensor]): Attention mask (unused).
+            inputs_embeds (Optional[Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]]):
+                Precomputed embeddings tuple.
+            cache_position (Optional[torch.LongTensor]): Cache position (unused).
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            **kwargs: Additional arguments.
+
+        Returns:
+            Dict[str, Any]: Dict with input_array and output_array keys.
+
+        Raises:
+            ValueError: If inputs_embeds is None when required.
+        """
         logging.debug("called from modeling visual prepare_inputs_for_generation!")
         # Handle text-only generation call from super().generate()
         # where signature is (input_ids, generation_config)
@@ -848,12 +1020,9 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
                  cache_position=cache_position,
                  generation_config=generation_config,
                  **kwargs
-             )
+              )
 
-        """
-        Prepare input/output arrays in the same format used by the generic VLM path
-        (tokens + embeddings + embedding scales), matching the Qwen-VL implementation.
-        """
+        # Prepare input/output arrays for VLM generation path.
         num_max_tokens = self.core.get_max_num_tokens()
         embedding_dim = self.core.get_embedding_size()
 
@@ -914,4 +1083,5 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
         }
 
     def __del__(self):
+        """Clean up resources on deletion."""
         super().__del__()

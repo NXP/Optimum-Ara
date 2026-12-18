@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Qwen2.5-VL processor for Ara inference with fixed image/video dimensions."""
 
 #!/usr/bin/env python3
 import logging
@@ -15,6 +16,8 @@ from typing_extensions import Unpack
 
 
 class ExtendedChatTemplateKwargs(AllKwargsForChatTemplate, total=False):
+    """Additional keyword arguments accepted by ``apply_chat_template``."""
+
     add_generation_prompt: Optional[bool]
     tokenize: Optional[bool]
 
@@ -30,6 +33,17 @@ class Qwen2_5_VLProcessor(_Qwen2_5_VLProcessor):
         chat_template: Optional[str] = None,
         **kwargs: Unpack[ExtendedChatTemplateKwargs],
     ) -> str:
+        """Apply the chat template while enforcing fixed image dimensions and FPS.
+
+        Args:
+            conversation (Union[list[dict[str, Any]], list[list[dict[str, Any]]]]): The conversation content to
+                format.
+            chat_template (Optional[str]): Optional chat template string.
+            **kwargs (Unpack[ExtendedChatTemplateKwargs]): Additional keyword arguments for the template.
+
+        Returns:
+            str: The formatted prompt string.
+        """
         RESIZED_DIM = 336
         FPS = 2
 
@@ -93,15 +107,12 @@ class QwenVLProcessor:
     .. deprecated::
         Use :class:`Qwen2_5_VLProcessor` instead.
         ``QwenVLProcessor`` will be removed in a future release.
+
+    Args:
+        model_id (str): HuggingFace model ID for the processor.
     """
 
     def __init__(self, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct"):
-        """
-        Initialize the QwenVLProcessor.
-
-        Args:
-            model_id: HuggingFace model ID for the processor
-        """
         logging.warning(
             "QwenVLProcessor is deprecated and will be removed in a future release. "
             "Please use Qwen2_5_VLProcessor instead."
@@ -125,29 +136,27 @@ class QwenVLProcessor:
         """Expose the underlying tokenizer."""
         return cast(Any, self.processor).tokenizer
 
-    def decode(self, *args, **kwargs):
-        """
-        Decode the generated tokens to text.
+    def decode(self, *args: object, **kwargs: object) -> str:
+        """Decode the generated tokens to text.
 
         Args:
-            *args: Arguments for the processor's decode method
-            **kwargs: Keyword arguments for the processor's decode method
+            *args (object): Arguments for the processor's decode method.
+            **kwargs (object): Keyword arguments for the processor's decode method.
 
         Returns:
-            str: Decoded text
+            str: Decoded text.
         """
         return self.processor.decode(*args, **kwargs)
 
-    def apply_chat_template(self, *args, **kwargs):
-        """
-        Apply chat template to the conversation.
+    def apply_chat_template(self, *args: object, **kwargs: object) -> str:
+        """Apply chat template to the conversation.
 
         Args:
-            *args: Arguments for the processor's apply_chat_template method
-            **kwargs: Keyword arguments for the processor's apply_chat_template method
+            *args (object): Arguments for the processor's apply_chat_template method.
+            **kwargs (object): Keyword arguments for the processor's apply_chat_template method.
 
         Returns:
-            str: Formatted text
+            str: Formatted text.
         """
         return self.processor.apply_chat_template(*args, **kwargs)
 
@@ -157,17 +166,20 @@ class QwenVLProcessor:
         video_path: Optional[str] = None,
         conversation: Optional[List[Dict]] = None,
     ) -> BatchFeature:
-        """
-        Callable method for processing video and text.
+        """Callable method for processing video and text.
+
         Main entry point for preprocessing.
 
         Args:
-            video_path: Path to the video file
-            prompt: Text prompt for the video
-            conversation: Optional conversation format
+            prompt (str): Text prompt for the video.
+            video_path (Optional[str]): Path to the video file.
+            conversation (Optional[List[Dict]]): Optional conversation format.
 
         Returns:
-            BatchFeature: Processed inputs ready for the model
+            BatchFeature: Processed inputs ready for the model.
+
+        Raises:
+            ValueError: If the video duration exceeds the maximum allowed duration.
         """
         if (
             video_path is not None
@@ -181,15 +193,14 @@ class QwenVLProcessor:
             )
         return self.process_video_and_text(prompt, video_path, conversation)
 
-    def get_video_duration(self, video_path):
-        """
-        Get the duration of the video in seconds.
+    def get_video_duration(self, video_path: str) -> float:
+        """Get the duration of the video in seconds.
 
         Args:
-            video_path: Path to the video file
+            video_path (str): Path to the video file.
 
         Returns:
-            float: Duration of the video in seconds
+            float: Duration of the video in seconds.
         """
         # pts = presentation timestamps
         pts, _ = io.read_video_timestamps(video_path, pts_unit="sec")
@@ -204,16 +215,18 @@ class QwenVLProcessor:
         video_path: Optional[str] = None,
         conversation: Optional[List[Dict]] = None,
     ) -> BatchFeature:
-        """
-        Main preprocessing method.
+        """Main preprocessing method.
 
         Args:
-            video_path: Path to the video file
-            prompt: Text prompt for the video
-            conversation: Optional conversation format
+            prompt (str): Text prompt for the video.
+            video_path (Optional[str]): Path to the video file.
+            conversation (Optional[List[Dict]]): Optional conversation format.
 
         Returns:
-            BatchFeature: Processed inputs ready for the model
+            BatchFeature: Processed inputs ready for the model.
+
+        Raises:
+            ValueError: If the inputs could not be processed.
         """
         self.text_only = True if not video_path else False
 
@@ -232,15 +245,14 @@ class QwenVLProcessor:
     def _create_conversation(
         self, prompt: str, video_path: Optional[str] = None
     ) -> List[Dict]:
-        """
-        Create conversation format.
+        """Create conversation format.
 
         Args:
-            prompt: Text prompt
-            video_path: Path to video file (optional, uses self.video_path if not provided)
+            prompt (str): Text prompt.
+            video_path (Optional[str]): Path to video file (optional, uses self.video_path if not provided).
 
         Returns:
-            List[Dict]: Conversation
+            List[Dict]: Conversation.
         """
 
         conversation = [
@@ -266,11 +278,13 @@ class QwenVLProcessor:
         return conversation
 
     def _process_inputs(self) -> BatchFeature:
-        """
-        Process video and text inputs.
+        """Process video and text inputs.
 
         Returns:
-            BatchFeature: Processed inputs
+            BatchFeature: Processed inputs.
+
+        Raises:
+            ValueError: If the conversation is None.
         """
         if self.conversation is None:
             raise ValueError("conversation cannot be None")

@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Base model classes for Ara inference, embedding loading, and device mapping."""
 
 from transformers.utils import ModelOutput
 from copy import deepcopy
@@ -40,27 +41,44 @@ from .utils.utils import QEmbedding, human_readable_size
 np.set_printoptions(threshold=5000)
 
 class Status(Enum):
+    """Generation status states."""
+
     IDLE = 0
     RUNNING = 1
 
+
 class Event(Enum):
+    """Generation lifecycle events."""
+
     START = 0
     STOP = 1
 
+
 class PreTrainedModel(ABC):
-    """
-    Abstract base class for all pre-trained models in the Ara framework.
-    Used for compatibility with HuggingFace pipelines.
-    """
+    """Abstract base class for Ara models, used for HuggingFace pipeline compatibility."""
     pass
 
-class AraModel(PreTrainedModel):
-    """
-    Base class for all Ara models.
 
-    This class provides the core logic for session and endpoint management,
-    and utility functions for inference and generation. It is designed to be extended
-    by specific model implementations (e.g., AraModelForCausalLM).
+class AraModel(PreTrainedModel):
+    """Base class for all Ara models.
+
+    Manages session, endpoint, embedding loading, and device mapping.
+    Extend for specific model types (e.g., AraModelForCausalLM).
+
+    Attributes:
+        model_type: The model type identifier string.
+        auto_model_class: The AutoModel class used for automatic
+            configuration resolution.
+        config_class (type[AraPretrainedConfig]): The config class used
+            for automatic configuration resolution.
+        use_merged (bool): Whether the model uses a merged DVM.
+        use_fp16 (bool): Whether the model uses FP16.
+
+    Args:
+        model_path (Union[Path, str]): Path to the model file.
+        config (AraPretrainedConfig): Model configuration.
+        generation_config (AraGenerationConfig): Generation configuration.
+        preprocessors (Optional[List]): List of preprocessors to apply.
     """
 
     model_type = "ara_model"
@@ -83,14 +101,6 @@ class AraModel(PreTrainedModel):
         generation_config: "AraGenerationConfig",
         preprocessors: Optional[List] = None,
     ):
-        """
-        Initialize the AraModel.
-
-        Args:
-            model_path (Union[Path, str]): Path to the model file.
-            config (AraPretrainedConfig): Model configuration.
-            preprocessors (Optional[List]): List of preprocessors to apply.
-        """
         super().__init__()
         self._token_generation_time = 0
         self._num_input_tokens: torch.Tensor = torch.tensor(0)		
@@ -100,7 +110,7 @@ class AraModel(PreTrainedModel):
         self._status_lock = threading.Lock()
         # Don't try to set this variable manually outside __init__, use process_event() instead.
         self._generation_status = Status.IDLE
-        self.core = Core(model_path, config.ara)
+        self.core = Core(model_path, config.ara, config.model_type)
         self.config = config
         self.generation_config = generation_config
         self.preprocessors = preprocessors
@@ -109,6 +119,7 @@ class AraModel(PreTrainedModel):
         self.embedding_scales: Optional[QEmbedding] = None
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        """Delegate to forward for model inference."""
         return self.forward(*args, **kwargs)
 
     def forward(self,
@@ -120,6 +131,7 @@ class AraModel(PreTrainedModel):
         raise NotImplementedError("AraModel.forward must be overridden by subclass")
 
     def __del__(self):
+        """Clean up the underlying Core SDK session."""
         core = getattr(self, "core", None)
         if core is not None:
             core.__del__()
@@ -131,7 +143,19 @@ class AraModel(PreTrainedModel):
         config: Optional["AraPretrainedConfig"] = None,
         revision: str = "main"
     ) -> Optional[Path]:
+        """Download a .dvm model file from the Hugging Face Hub.
 
+        Args:
+            pretrained_model_name_or_path (str): Hugging Face model ID
+                (must start with nxp/).
+            config (Optional["AraPretrainedConfig"]): Optional model
+                configuration for deriving local directory.
+            revision (str): Model revision to download.
+
+        Returns:
+            Optional[Path]: Path to the downloaded .dvm file, or
+                None if model ID is invalid.
+        """
         if not pretrained_model_name_or_path.startswith("nxp/"):
             logging.warning(f"Use nxp hf hub model id to dowload from HF Hub!")
             return None
@@ -167,7 +191,24 @@ class AraModel(PreTrainedModel):
         file_name: Optional[str] = None,
         subfolder: str = "",
         revision: str = "main",
-    ):
+    ) -> Path:
+        """Locate or download the LLM DVM file.
+
+        Args:
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]): Path
+                or Hugging Face model ID.
+            config (Optional["AraPretrainedConfig"]): Optional model
+                configuration containing dvm_path.
+            file_name (Optional[str]): Direct path to a .dvm file.
+            subfolder (str): Subfolder within the model directory.
+            revision (str): Model revision for Hugging Face downloads.
+
+        Returns:
+            Path: Resolved Path to the .dvm file.
+
+        Raises:
+            FileNotFoundError: If no DVM file can be located or downloaded.
+        """
         dvm_file = None
         if file_name:
             if os.path.exists(file_name) and file_name.endswith(".dvm"):
@@ -232,7 +273,19 @@ class AraModel(PreTrainedModel):
         cls,
         pretrained_model_name_or_path: Union[str, Path, os.PathLike],
         config: Optional["AraPretrainedConfig"] = None,
-    ):
+    ) -> Union["PretrainedConfig", "AraPretrainedConfig"]:
+        """Load or create a model configuration.
+
+        Args:
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]): Path
+                to model directory or file.
+            config (Optional["AraPretrainedConfig"]): Pre-loaded configuration.
+                If provided, returned as-is.
+
+        Returns:
+            Union[PretrainedConfig, AraPretrainedConfig]: A model
+                configuration instance.
+        """
         if config:
             return config
 
@@ -268,7 +321,7 @@ class AraModel(PreTrainedModel):
 
         logging.info("create default config object")
         cfg_cls = cls.config_class
-        return cfg_cls(cfg_cls.make_ara_config())
+        return cfg_cls(ara=cfg_cls.make_ara_config())
 
 
     @classmethod
@@ -277,7 +330,20 @@ class AraModel(PreTrainedModel):
         pretrained_model_name_or_path: Union[str, Path, os.PathLike],
         model_config: "AraPretrainedConfig",
         config: Optional["AraGenerationConfig"] = None,
-    ):
+    ) -> "AraGenerationConfig":
+        """Load or create a generation configuration.
+
+        Args:
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]): Path
+                to model directory or Hugging Face ID.
+            model_config (AraPretrainedConfig): Model configuration for
+                deriving defaults.
+            config (Optional["AraGenerationConfig"]): Pre-loaded generation
+                config. If provided, returned as-is.
+
+        Returns:
+            AraGenerationConfig: AraGenerationConfig instance.
+        """
         if config:
             return config
 
@@ -327,25 +393,41 @@ class AraModel(PreTrainedModel):
         *args,
         **kwargs,
     ) -> "AraModel":
+        """Load a model from a pretrained checkpoint.
+
+        Args:
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]): Path
+                to model directory or Hugging Face ID.
+            config (Optional[Union["PretrainedConfig", AraPretrainedConfig]]):
+                Pre-loaded configuration.
+            *args: Additional positional arguments for subclasses.
+            **kwargs: Additional keyword arguments for subclasses.
+
+        Returns:
+            AraModel: Loaded model instance.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
+        """
         raise NotImplementedError
 
     def _prepare_output_buffer(self, model, output_shape: Tuple[int], output_name: str):
+        """Prepare the output buffer for inference. Subclasses must override."""
         raise NotImplementedError
 
     def _output_shape_inference(
         self, axis_name: Union[str, int], dimensions: Dict[str, int]
     ) -> Union[str, int]:
+        """Infer output shape from axis name and dimensions. Subclasses must override."""
         raise NotImplementedError
 
     def can_generate(self) -> bool:
-        """
-        Returns whether this model can generate sequences with `.generate()`.
-        """
+        """Return whether this model supports sequence generation."""
         return isinstance(self, GenerationMixin)
 
     @property
     def generation_status(self) -> str:
-        """Thread-safe read of the current generation status."""
+        """Return the current generation status. Thread-safe."""
         with self._status_lock:
             return self._generation_status.name
 
@@ -356,10 +438,15 @@ class AraModel(PreTrainedModel):
     #         self._generation_status = value
 
     def _process_event(self, event: Event) -> bool:
-        """
-        Atomically set generation_status to *new_value* only if the current
-        value equals *expected*. Returns True if the transition occurred.
-        This prevents TOCTOU races on status transitions.
+        """Atomically transition generation status based on the given event.
+
+        Prevents TOCTOU races on status transitions.
+
+        Args:
+            event (Event): The event triggering the transition (START or STOP).
+
+        Returns:
+            bool: True if the status changed, False otherwise.
         """
         state_changed = False
         with self._status_lock:
@@ -380,18 +467,11 @@ class AraModel(PreTrainedModel):
             return state_changed
 
     def stop(self) -> None:
-        """
-        Signals the active generate() loop to stop early.
-        Can be called safely from a different thread while generate() is running.
-        The generate() call will return the tokens produced so far.
+        """Signal the active generate() loop to stop early.
 
-        Thread-safety notes
-        -------------------
-        - Only one thread must call generate() at a time. Calling generate()
-          concurrently from multiple threads on the same model instance is
-          **not supported** and will corrupt internal model state.
-        - Calling stop() after generate() has already finished is safe and
-          has no effect on generation_status.
+        Thread-safe. Only one thread must call generate() at a time.
+
+        Calling stop() after generate() has finished is safe and has no effect.
         """
         self._stop_event.set()
         # Only move to 'stopped' if generation is still in progress.
@@ -399,12 +479,7 @@ class AraModel(PreTrainedModel):
         # self._process_event(Event.STOP)
 
     def display_perf_statistics(self):
-        """
-        print performance statistics
-
-        Returns:
-            None
-        """
+        """Print performance statistics including token rate, TTFT, and temperature."""
         token_rate = 0
         if self._num_input_tokens is None:
             num_tokens = 0
@@ -446,16 +521,17 @@ class AraModel(PreTrainedModel):
         use_model_defaults: Optional[bool] = None,
         **kwargs,
     ) -> Tuple[AraGenerationConfig, Dict[str, Any]]:
-        """
-        Updates the generation configuration according to generation config or kwargs sent by the user
+        """Merge user-provided generation parameters into a generation config.
 
         Args:
-            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]):
+                User-provided generation config. Falls back to model defaults.
             use_model_defaults (Optional[bool]): Whether to use model defaults.
-            **kwargs: Additional generation parameters.
+            **kwargs: Additional generation parameters to override.
 
         Returns:
-            AraGenerationConfig: Updated generation configuration.
+            Tuple[AraGenerationConfig, Dict[str, Any]]: Tuple of
+                (AraGenerationConfig, remaining unused kwargs).
         """
         # Ensure we always have a concrete AraGenerationConfig instance to return.
         if generation_config is None:
@@ -483,32 +559,14 @@ class AraModel(PreTrainedModel):
         past_key_values: Union[None, tuple[tuple[np.ndarray]]],
         use_torch: bool = False,
     ):
-        """Prepare (or synthesize) past key/value cache structures for generation.
-
-        Many Ara backends embed KV-cache handling inside device kernels or do
-        not expose the full set of input/output names. This helper returns a
-        tuple describing whether the model should follow the cached-path and a
-        suitable past_key_values structure for use by decoding routines.
+        """Prepare past key/value cache structures for generation.
 
         Args:
-            input_ids (np.ndarray): Input token ids shaped (batch, seq_len).
-            past_key_values (Optional[tuple[tuple[np.ndarray]]]): Existing
-                past key/value tensors if any. If None this function may
-                synthesize zero-length past arrays compatible with the model.
-            use_torch (bool): If True prefer torch tensors for returned
-                structures; otherwise NumPy arrays are used.
-
-        Returns:
-            tuple: (use_cache_branch, past_key_values, pkv_output_shape)
-                - use_cache_branch: a small indicator/flag used by callers to
-                  choose a merged-decoder branch when supported.
-                - past_key_values: the possibly-modified past key/value cache
-                  structure compatible with model decoding.
-                - pkv_output_shape: a mapping from output-name to the
-                  expected output shape when the model will append new
-                  tokens to the cache.
+            input_ids (np.ndarray): Input token IDs shaped (batch, seq_len).
+            past_key_values (Union[None, tuple[tuple[np.ndarray]]]): Existing
+                past key/value tensors or None.
+            use_torch (bool): If True, prefer torch tensors; otherwise use NumPy.
         """
-
         pass
 
     def _handle_device_map(
@@ -516,22 +574,22 @@ class AraModel(PreTrainedModel):
         model_path: Union[str, Path],
         device_map: Optional[Union[str, dict[str, Union[int, str, torch.device]], int, torch.device]],
         max_memory: Optional[dict],
-        vision_model = False,
+        vision_model: bool = False,
     ) -> list[int]:
-        """
-        handle device_map and decides which endpoint to load model on,
-        based on device map.
+        """Resolve device_map to a list of endpoint IDs for model loading.
+
         Args:
-            model_path Union[str, Path]: model_path, used to check model side.
-            device_map :
-                None: use "auto"
-                "auto": check all endpoints one by one for available dram
-                <int> | "ara:<int>": load model on provided endpoint, space will not be checked in this case
-                [0, 1], list of endpoint for MCS (Multi Chip Shard) Model
-            max_memory: not support yet # TODO
+            model_path (Union[str, Path]): Path to the model file for size checks.
+            device_map (Optional[Union[str, dict[str, Union[int, str, torch.device]], int, torch.device]]):
+                None uses "auto". "auto" checks endpoints for free DRAM.
+                An int or "ara:<int>" loads on that endpoint. A list is
+                used for MCS models.
+            max_memory (Optional[dict]): Reserved for future per-endpoint
+                memory limits.
+            vision_model (bool): If True, skips LLM-specific shard detection.
 
         Returns:
-            int: endpoint id
+            list[int]: List of endpoint IDs to load the model on.
         """
         logging.debug(f"_handle_device_map called with device_map : {device_map}")
         endpoint = None
@@ -670,36 +728,40 @@ class AraModel(PreTrainedModel):
         device_map: Optional[Union[str, dict[str, Union[int, str, torch.device]], int, torch.device]],
         max_memory: Optional[dict]
     ) :
-        """
-        Instantiates an Ara inference session and loads a model using a .dvm file.
+        """Instantiate an Ara inference session and load a model from a .dvm file.
 
         Args:
-            path (Union[str, Path]): Path to the model file.
-            config (AraConfig): Model configuration.
-            device_map: In case of multiple endpoint, specify which endpoint to load the model on.
-            max_memory: <comming soon>, specify memory limit on individual endpoints
-        Returns:
-            tuple[DVSession, list[DVEndpoint], DVModel]: The session, endpoint, and loaded model.
-
-        Raises:
-            ValueError: If the interface type is unsupported.
-            DvApiException: If session or endpoint creation fails.
+            path (Union[str, Path]): Path to the .dvm model file.
+            device_map (Optional[Union[str, dict[str, Union[int, str, torch.device]], int, torch.device]]):
+                Endpoint assignment strategy (auto, int, or list).
+            max_memory (Optional[dict]): Reserved for per-endpoint memory limits.
         """
-
         endpoint_list: list[int] = self._handle_device_map(path, device_map, max_memory)
         self.core.load_model(path, endpoint_list)
 
         self.core.get_endpoint_dram_stats()
         
 
-    def to(self, device):
-        """
-        Workaround to bypass setting model device in pipeline
+    def to(self, device: Union[str, int, torch.device]) -> "AraModel":
+        """Bypass device-setting in HuggingFace pipelines.
+
+        Args:
+            device (Union[str, int, torch.device]): Device identifier (ignored).
+
+        Returns:
+            AraModel: Self, unchanged.
         """
         return self
 
     def _load_embedding_table(self, dvm_path: Union[str, Path]):
-        """Load embedding table from DVM file using file-based approach (counterpart to C++ code)"""
+        """Load the quantized embedding table and scales from a DVM file.
+
+        Args:
+            dvm_path (Union[str, Path]): Path to the .dvm file.
+
+        Raises:
+            RuntimeError: If the DVM file path is missing or data cannot be read.
+        """
         # Get the DVM file path from config
         if not dvm_path:
             raise RuntimeError("DVM file path not found in config")
@@ -714,7 +776,7 @@ class AraModel(PreTrainedModel):
         self._load_embedding_lookup_from_model_dvm(dvm_path)
 
     def _load_embedding_lookup_from_model_dvm(self, dvm_path):
-        """Load embedding lookup from model DVM file (counterpart to C++ function)"""        
+        """Read raw embedding data from a DVM file and create QEmbedding layers."""        
         # Convert device memory address to file offset by subtracting DVM_DDR_BASE_ADDR
         # This matches the C++ code: embedding_lookup_addr = llm_params->embedding_lookup_addr - AraCore::DVM_DDR_BASE_ADDR
 
@@ -772,9 +834,19 @@ class AraModel(PreTrainedModel):
         self.embedding_scales = QEmbedding(embedding_scales_data)
 
 
-    def _load_from_file_with_offset_size(self, file_path, offset, read_size):
-        """Load from file with offset and size (counterpart to C++ function)"""
+    def _load_from_file_with_offset_size(
+        self, file_path: Union[str, Path, os.PathLike], offset: int, read_size: int
+    ) -> Optional[bytearray]:
+        """Read a byte range from a file.
 
+        Args:
+            file_path (Union[str, Path, os.PathLike]): Path to the file.
+            offset (int): Byte offset to start reading.
+            read_size (int): Number of bytes to read (-1 for entire file).
+
+        Returns:
+            Optional[bytearray]: Bytearray with the file contents, or None on error.
+        """
         # Open file in binary mode
         try:
             with open(file_path, "rb") as in_file:
@@ -804,4 +876,9 @@ class AraModel(PreTrainedModel):
             return None
 
     def get_llm_params(self) -> dict[str, Any]:
+        """Return the LLM model parameters from the underlying Core.
+
+        Returns:
+            dict[str, Any]: Dict of model parameters.
+        """
         return self.core.get_llm_params()

@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Sequence-to-sequence and speech model classes for Ara inference."""
 
 import os
 from copy import deepcopy
@@ -31,28 +32,29 @@ from .modeling_base import AraModel, Status, Event
 
 
 class AraModelForConditionalGeneration(AraModel, GenerationMixin):
-    """
-    This class provides functionality for text generation using Ara models, including prompt processing
-    and token generation. It handles both local and device-based model configuration parameter (MCP) processing.
-    TODO:
-        - Add complete conditional generation logic to support:
-            * Beam search decoding
-            * Diverse beam search
-            * Contrastive search
-            * Constrained beam search
-            * Prefix-constrained beam search
-        - Implement proper handling of generation strategies based on model configuration
-        - Add support for different sampling methods in conditional generation
-        - Implement proper attention masking for conditional generation
-    Main functionalities:
-        - Model loading and initialization
-        - Text generation with various parameters
-        - Performance monitoring and statistics
-        - Device temperature monitoring
-        - Configuration management
-        - Token processing and logits processing
-    
-    AraModelForConditionalGeneration is a wrapper for conditional language modeling using Ara models.
+    """Base class for conditional generation using Ara models.
+
+    Provides text generation with prompt processing and token generation,
+    supporting both local and device-based MCP processing.
+
+    Attributes:
+        stateful: Whether the model operates in a stateful mode.
+        generation_config (AraGenerationConfig): Generation configuration.
+
+    Args:
+        model_path (Union[Path, str]): Path to the model file.
+        config (AraPretrainedConfig): Model configuration.
+        generation_config (AraGenerationConfig): Generation configuration.
+        preprocessors (Optional[list]): List of preprocessors.
+        use_cache (Optional[bool]): Whether to use KV caching.
+        **kwargs: Additional keyword arguments.
+
+    Todo:
+        - Add complete conditional generation logic to support beam search,
+          diverse beam search, contrastive search, and constrained search.
+        - Implement proper handling of generation strategies based on config.
+        - Add support for different sampling methods.
+        - Implement proper attention masking.
     """
 
     stateful = False
@@ -67,19 +69,6 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
         use_cache: Optional[bool] = True,
         **kwargs,
     ):
-        """
-        Initialize the AraModelForConditionalGeneration.
-
-        Args:
-            session: DVSession object for model execution.
-            model: DVModel object representing the loaded model.
-            endpoint: Endpoint for model inference.
-            model_path (Union[Path, str]): Path to the model file.
-            config (AraPretrainedConfig): Model configuration.
-            preprocessors (Optional[list]): List of preprocessors.
-            use_cache (Optional[bool]): Whether to use KV caching.
-            **kwargs: Additional keyword arguments.
-        """
         super().__init__(
             model_path=model_path,
             config=config,
@@ -110,15 +99,22 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
     ) -> Dict[str, Any]:
-        """
-        Prepares input and output arrays for generation.
+        """Prepare input and output arrays for generation.
 
         Args:
-            input_ids (torch.LongTensor): Input token IDs.
-            generation_config (AraGenerationConfig): Generation configuration.
+            input_ids (Union[torch.LongTensor, np.ndarray]): Input token IDs.
+            past_key_values (Optional[Cache]): Past key values cache.
+            attention_mask (Optional[torch.LongTensor]): Attention mask tensor.
+            inputs_embeds (Optional[torch.FloatTensor]): Input embeddings.
+            cache_position (Optional[torch.LongTensor]): Cache position tensor.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            **kwargs: Additional arguments including num_max_tokens.
 
         Returns:
-            Dict[str, Any]: Dictionary with input and output arrays.
+            Dict[str, Any]: Dictionary with input_array, output_array, and output_logits_size.
+
+        Raises:
+            ValueError: If generation_config is None.
         """
         if generation_config is None:
             raise ValueError("generation_config cannot be None")
@@ -127,9 +123,10 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
 
 
         vocab_size = self.core.get_vocab_size()
-        num_max_tokens = self.core.get_max_num_tokens()
+        num_max_tokens = kwargs.pop("num_max_tokens", self.core.get_max_num_tokens())
         pad_token_id = self.core.get_pad_token_id()
         is_speculative = self.core.is_speculative()
+        has_cross_attn_output = self.core.has_cross_attn_output()            
 
         if generation_config.ara.target_prompt_post_mcp == 1:
             # post processing on device
@@ -143,6 +140,12 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
             else:
                 output_size = vocab_size
 
+        output_logits_size = output_size     
+        if has_cross_attn_output:
+            cross_attn_output_size = self.core.get_cross_attn_output_size() // 4 # convert number of bytes to int32
+            cross_attn_output_scale_size = self.core.get_cross_attn_output_scale_size() // 4 # convert number of bytes to int32
+            output_size += (cross_attn_output_size + cross_attn_output_scale_size)
+        
         output_array = np.zeros(output_size, dtype=np.int32)
 
         num_tokens = input_ids_numpy.size
@@ -153,6 +156,7 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
         return {
             "input_array": input_array,
             "output_array": output_array,
+            "output_logits_size": output_logits_size
         }
 
     def _encode(
@@ -178,6 +182,18 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
         output_array, num_valid_tokens, num_active_tokens, generation_config,
         **kwargs) and return a dv_status_code indicating success or failure.
 
+        Args:
+            input_array (np.ndarray): Input array for encoding.
+            input_features (torch.Tensor): Input features tensor.
+            output_array (np.ndarray): Output array for encoding results.
+            num_valid_tokens (int): Number of valid tokens.
+            num_active_tokens (int): Number of active tokens.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            Any: A dv_status_code indicating success or failure.
+
         Raises:
             NotImplementedError: Must be implemented by subclasses.
         """
@@ -198,20 +214,40 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
         current input buffer and writes logits (or token ids) into
         `output_array`. The method should return (inf_req_obj, infer_time).
 
+        Args:
+            input_array (np.ndarray): Input array for decoding.
+            output_array (np.ndarray): Output array for decoding results.
+            num_valid_tokens (int): Number of valid tokens.
+            num_active_tokens (int): Number of active tokens.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            Tuple[Any, float]: A tuple of (inf_req_obj, infer_time).
+
         Raises:
             NotImplementedError: Must be implemented by subclasses.
         """
         raise NotImplementedError
 
-    def _reorder_cache(self, past_key_values, beam_idx):
+    def _reorder_cache(self, past_key_values: Cache, beam_idx: torch.LongTensor):
+        """Reorder cache for beam search.
+
+        Args:
+            past_key_values (Cache): Past key values cache.
+            beam_idx (torch.LongTensor): Beam indices for reordering.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclasses.
+        """
         raise NotImplementedError
 
-    def get_generation_timing(self):
-        """
-        Get timing information from the last generation.
+    def get_generation_timing(self) -> Optional[Dict[str, float]]:
+        """Get timing information from the last generation.
 
         Returns:
-            dict: Dictionary containing ttft, total_time, and calculated token_rate
+            Optional[Dict[str, float]]: Dictionary containing ttft, total_time,
+                and subsequent_time.
         """
         if not hasattr(self, "_ttft") or not hasattr(self, "_subsequent_start"):
             return None
@@ -224,16 +260,15 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
 
 
     @classmethod
-    def from_config(cls, config: AraPretrainedConfig, **kwargs):
-        """
-        Instantiates the model from a model configuration object.
+    def from_config(cls, config: AraPretrainedConfig, **kwargs) -> Any:
+        """Instantiate the model from a model configuration object.
 
         Args:
             config (AraPretrainedConfig): Model configuration.
             **kwargs: Additional arguments.
 
         Returns:
-            AraModelForConditionalGeneration: Loaded model instance.
+            Any: Loaded model instance.
         """
         pretrained_model_name_or_path = config.ara.dvm_path
         
@@ -244,18 +279,23 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
         )
 
     @classmethod
-    def _from_config(cls, config: AraPretrainedConfig, **kwargs):
-        """
-        Required for AutoConfig Integration
+    def _from_config(cls, config: AraPretrainedConfig, **kwargs) -> Any:
+        """Instantiate the model from config for AutoConfig integration.
+
+        Args:
+            config (AraPretrainedConfig): Model configuration.
+            **kwargs: Additional arguments.
+
+        Returns:
+            Any: Loaded model instance.
         """
         return cls.from_config(config, **kwargs)
 
-    def save_config(self, save_directory):
-        """
-        Saves the model configuration to the specified directory.
+    def save_config(self, save_directory: Union[str, Path]):
+        """Save the model configuration to the specified directory.
 
         Args:
-            save_directory (str): Directory to save the configuration.
+            save_directory (Union[str, Path]): Directory to save the configuration.
         """
         os.makedirs(save_directory, exist_ok=True)
 
@@ -264,13 +304,25 @@ class AraModelForConditionalGeneration(AraModel, GenerationMixin):
 
 
 class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
-    """Speech sequence-to-sequence model with a language modeling head for ONNX Runtime inference. This class officially supports whisper, speech_to_text."""
+    """Speech sequence-to-sequence model with a language modeling head for ONNX
+    Runtime inference.
+
+    This class officially supports whisper, speech_to_text.
+
+    Attributes:
+        main_input_name: Name of the main input.
+        auto_model_class: Auto model class.
+
+    Args:
+        *args (object): Positional arguments passed to parent class.
+        **kwargs (object): Keyword arguments passed to parent class.
+    """
 
     main_input_name = "input_ids"
     auto_model_class = AutoModelForSpeechSeq2Seq
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, *args: object, **kwargs: object):
+        super().__init__(*args, **kwargs)  # pyrefly: ignore
         # Following a breaking change in transformers that relies directly on the mapping name and not on the
         # greedy model mapping (that can be extended), we need to hardcode the ortmodel in this dictionary.
         # Other pipelines do not seem to have controlflow depending on the mapping name.
@@ -278,8 +330,24 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
         MODEL_FOR_SPEECH_SEQ_2_SEQ_MAPPING_NAMES["ara_speechseq2seq"] = (
             self.__class__.__name__
         )
+    
+    def dequantize(self, q_tensor: np.ndarray, scales: np.ndarray) -> np.ndarray:
+        """Dequantize an int8 tensor using per-group scales.
 
-    def generate(  # pyrefly: ignore[bad-override]
+        Args:
+            q_tensor (np.ndarray): Quantized int8 tensor.
+            scales (np.ndarray): Per-group scale values.
+
+        Returns:
+            np.ndarray: Dequantized float array.
+        """
+        q = q_tensor.reshape(-1, 64).astype(np.float32)
+        scales = scales.reshape(-1, 1).astype(np.float32)
+        deq = q * np.exp2(-scales)
+        return deq.reshape(q_tensor.shape)
+
+    # pyrefly: ignore [bad-override]
+    def generate(
         self,
         inputs: Optional[torch.Tensor] = None,
         generation_config: Optional[Union[GenerationConfig, AraGenerationConfig]] = None,
@@ -292,30 +360,40 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
         negative_prompt_ids: Optional[torch.Tensor] = None,
         negative_prompt_attention_mask: Optional[torch.Tensor] = None,
         use_model_defaults: Optional[bool] = None,
-        custom_generate: Optional[str] = None,
+        custom_generate: Optional[Union[str, Callable]] = None,
         **kwargs,
     ) -> Union[GenerateEncoderDecoderOutput, torch.LongTensor, Any]:
-        """
-        Generates text sequences given input tokens.
+        """Generate text sequences from audio features.
 
         Args:
-            inputs (Optional[torch.Tensor]): Input tensor.
-            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]): Generation configuration.
+            inputs (Optional[torch.Tensor]): Input audio features tensor.
+            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]):
+                Generation configuration.
             logits_processor (Optional[LogitsProcessorList]): Custom logits processors.
-            stopping_criteria (Optional[StoppingCriteriaList]): Custom stopping criteria.
-            prefix_allowed_tokens_fn (Optional[Callable]): Function to constrain generation.
+            stopping_criteria (Optional[StoppingCriteriaList]): Custom stopping
+                criteria.
+            prefix_allowed_tokens_fn (Optional[Any]): Function to constrain generation.
             synced_gpus (Optional[bool]): Whether to sync GPUs.
             assistant_model (Optional[Any]): Assistant model for speculative decoding.
             streamer (Optional[BaseStreamer]): Streamer for output tokens.
             negative_prompt_ids (Optional[torch.Tensor]): Negative prompt IDs.
-            negative_prompt_attention_mask (Optional[torch.Tensor]): Negative prompt mask.
-            **kwargs: Additional generation parameters (e.g., prompt_ids).
+            negative_prompt_attention_mask (Optional[torch.Tensor]): Negative prompt
+                mask.
+            use_model_defaults (Optional[bool]): Whether to use model defaults.
+            custom_generate (Optional[Union[str, Callable]]): Custom generation mode.
+            **kwargs: Additional parameters including prompt_ids,
+                cross_attention_output.
 
         Returns:
-            Union[GenerateEncoderDecoderOutput, torch.LongTensor]: Generated token IDs.
+            Union[GenerateEncoderDecoderOutput, torch.LongTensor, Any]: Generated token
+                IDs or a generation output object.
+
+        Raises:
+            ValueError: If inputs is None.
         """
         self.fixed_config = kwargs.pop('forced_decoder_ids', getattr(self, "fixed_config", None))
         prompt_ids = kwargs.pop("prompt_ids", None)
+        provide_cross_attention_output = kwargs.pop("cross_attention_output", False)
 
         if prompt_ids is None:
             # create a tensor with one batch and zero tokens (empty prompt)
@@ -336,6 +414,9 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
             logging.error("Error: input audio features are empty")
             # Return an empty tensor with shape (1, 0) to match the expected return type
             return torch.LongTensor([[]])
+        
+        if streamer:
+            streamer.put(numpy_inputs)
         
         # updates generation variables according to the generation config sent or kwargs
         generation_config, _ = self._prepare_generation_config(
@@ -363,10 +444,24 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
         eos_token_id = self.core.get_eos_token_id()
         is_speculative = self.core.is_speculative()
         num_max_tokens = self.core.get_max_num_tokens()
+        has_cross_attn_output = self.core.has_cross_attn_output()
+        if has_cross_attn_output:
+            cross_attn_output_size = self.core.get_cross_attn_output_size() // 4 # convert number of bytes to int32
+            cross_attn_output_scale_size = self.core.get_cross_attn_output_scale_size() // 4 # convert number of bytes to int32
+
+        self.core.print_llm_params()
+
+        # TODO: Add checker to differenciate between whisper and 10sec whisper
+        if hasattr(self.config, "is_whisper_128") and self.config.is_whisper_128:
+            num_max_tokens_decoder = 128
+        else:
+            num_max_tokens_decoder = num_max_tokens
+        logging.debug(f"num_max_tokens : {num_max_tokens}")
+        logging.debug(f"num_max_tokens_decoder : {num_max_tokens_decoder}")
 
         if prompt_ids.numel() >= num_max_tokens:
             logging.info(
-                f"input length is greater than or equal to max token length {num_max_tokens}, current input length: {prompt_ids.size}"
+                f"input length is greater than or equal to max token length {num_max_tokens}, current input length: {prompt_ids.numel()}"
             )
             empty_tensor = torch.LongTensor([[]])
             if generation_config.return_dict_in_generate:
@@ -389,10 +484,14 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
 
         input_array = prepared_inputs["input_array"]
         output_array = prepared_inputs["output_array"]
+        output_logits_size = prepared_inputs["output_logits_size"]
 
         generated_list = []
         active_tokens = num_tokens
         num_valid_tokens = num_tokens
+
+        all_cross_attn = []
+        all_cross_attn_scale = []
 
         infer_time = self._encode(
             input_array,
@@ -408,12 +507,32 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
         self._stop_event.clear()
         self._process_event(Event.START)
 
-        if generation_config is not None and generation_config.ara.target_prompt_post_mcp:
-            valid_tokens = output_array[:1].copy().astype("int32")
+        if has_cross_attn_output:  # pyrefly: ignore [unbound-name]
+            cross_attn_start = output_logits_size
+            cross_attn_end = cross_attn_start + cross_attn_output_size # pyrefly: ignore [unbound-name]
+            scale_end = cross_attn_end + cross_attn_output_scale_size # pyrefly: ignore [unbound-name]
+            cross_attn_output = output_array[cross_attn_start:cross_attn_end].copy()
+            cross_attn_output_scale = output_array[cross_attn_end:scale_end].copy()
+
+            cross_attn_output_int8 = cross_attn_output.view(np.uint8)
+            cross_attn_output_scale_int8 = cross_attn_output_scale.view(np.int8)
+
+            cross_attn_output_deq = self.dequantize(cross_attn_output_int8, cross_attn_output_scale_int8)
+
+            # cross_attn_out = cross_attn_output_deq.reshape(-1,512)
+            # cross_attn_sums = np.sum(cross_attn_out,axis=-1)
+            # print(cross_attn_sums)
+
+            # breakpoint()
+            all_cross_attn.append(cross_attn_output_deq)
+            output_logits = output_array[:output_logits_size].copy()
         else:
-            valid_tokens = np.argmax(output_array, axis=-1, keepdims=True).astype(
-                "int32"
-            )
+            output_logits = output_array
+
+        if generation_config is not None and generation_config.ara.target_prompt_post_mcp:
+            valid_tokens = output_logits[:1].copy().astype("int32")
+        else:
+            valid_tokens = np.argmax(output_logits, axis=-1, keepdims=True).astype("int32")
 
         generated_list += valid_tokens[:1].flatten().tolist()
 
@@ -421,17 +540,29 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
 
         if streamer:
             streamer.put(valid_tokens)
+
+        # special case for streaming whisper where _ecoder and _decoder steps have different input side        
+        prepared_inputs = self.prepare_inputs_for_generation(
+            prompt_ids, generation_config = generation_config, num_max_tokens=num_max_tokens_decoder
+        )
+        input_array = prepared_inputs["input_array"]
+        output_array = prepared_inputs["output_array"]
+        num_max_tokens = num_max_tokens_decoder
         
-        if generation_config is not None and generation_config.max_length > 0:
-            user_max_length = generation_config.max_length
-            if user_max_length > num_max_tokens:
-                user_max_length = num_max_tokens
+        if generation_config is not None and generation_config.max_new_tokens > 0:
+            user_max_new_tokens = generation_config.max_new_tokens
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
+        elif generation_config is not None and generation_config.max_length > 0:
+            user_max_new_tokens = generation_config.max_length
+            if user_max_new_tokens > num_max_tokens:
+                user_max_new_tokens = num_max_tokens
         else:
-            user_max_length = num_max_tokens
+            user_max_new_tokens = num_max_tokens
 
         while (
-            len(generated_list) >= user_max_length
-            or not any(token in eos_token_ls for token in valid_tokens)
+            len(generated_list) < user_max_new_tokens
+            and not any(token in eos_token_ls for token in valid_tokens)
         ):
             if self._stop_event.is_set():
                 logging.info("Stop Called!")
@@ -446,7 +577,9 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
                 )
             else:
                 input_array = valid_tokens
-
+            
+            # print(f"input_array {input_array}")
+            
             inf_req, infer_time = self._decode(
                 input_array=input_array,
                 output_array=output_array,
@@ -469,10 +602,25 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
                 logging.error("Error : No more valid token generated!")
                 break
 
-            if generation_config.ara.target_token_post_mcp:
-                valid_tokens = output_array[:num_valid_tokens]
+            if has_cross_attn_output:  # pyrefly: ignore [unbound-name]
+                cross_attn_start = output_logits_size
+                cross_attn_end = cross_attn_start + cross_attn_output_size
+                scale_end = cross_attn_end + cross_attn_output_scale_size
+                cross_attn_output = output_array[cross_attn_start:cross_attn_end].copy()
+                cross_attn_output_scale = output_array[cross_attn_end:scale_end].copy()
+                cross_attn_output_int8 = cross_attn_output.view(np.uint8)
+                cross_attn_output_scale_int8 = cross_attn_output_scale.view(np.int8)
+
+                cross_attn_output_deq = self.dequantize(cross_attn_output_int8, cross_attn_output_scale_int8)
+                all_cross_attn.append(cross_attn_output_deq)
+                output_logits = output_array[:output_logits_size].copy()
             else:
-                valid_tokens = np.argmax(output_array, axis=-1, keepdims=True)
+                output_logits = output_array
+
+            if generation_config.ara.target_token_post_mcp:
+                valid_tokens = output_logits[:num_valid_tokens]
+            else:
+                valid_tokens = np.argmax(output_logits, axis=-1, keepdims=True)
 
             next_token_index += len(valid_tokens)
             if streamer is not None:
@@ -493,6 +641,9 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
         self._process_event(Event.STOP)
         if generation_config.return_dict_in_generate:
             return GenerateEncoderDecoderOutput(sequences=generated_list_torch)
+        if has_cross_attn_output and provide_cross_attention_output:
+            stacked_attn = np.stack(all_cross_attn)  # pyrefly: ignore
+            return [generated_list_torch, stacked_attn]
         return generated_list_torch
 
     @classmethod
@@ -503,22 +654,22 @@ class AraModelForSpeechSeq2Seq(AraModelForConditionalGeneration):
         *args,
         **kwargs,
     ) -> "AraModelForSpeechSeq2Seq":
-        """
-        Loads a pretrained AraModelForSpeechSeq2Seq from disk.
+        """Load a pretrained AraModelForSpeechSeq2Seq from disk.
 
         Args:
-            pretrained_model_name_or_path (Union[str, Path, os.PathLike]): Model identifier or path containig config.json and generation_config.json.
-            config (Optional[Union[PretrainedConfig, AraPretrainedConfig]]): Model configuration.
-            *args: forwarded to parent class.
-            **kwargs: Additional arguments.
-
-            revision (`str`, *optional*, defaults to `"main"`):
-                The specific model version to use. It can be a branch name, a tag name, or a commit id, since we use a
-                git-based system for storing models and other artifacts on huggingface.co, so `revision` can be any
-                identifier allowed by git.
+            pretrained_model_name_or_path (Union[str, Path, os.PathLike]):
+                Model identifier or path containing config.json and
+                generation_config.json.
+            config (Optional[Union[PretrainedConfig, AraPretrainedConfig]]): Model
+                configuration.
+            *args: Additional positional arguments.
+            **kwargs: Additional arguments including device_map, revision, file_name.
 
         Returns:
-            AraModelForSpeechSeq2Seq: Loaded model instance.
+            "AraModelForSpeechSeq2Seq": Loaded model instance.
+
+        Raises:
+            TypeError: If config is not an AraPretrainedConfig.
         """
         device_map = kwargs.pop("device_map", None)
         max_memory = kwargs.pop("max_memory", None)

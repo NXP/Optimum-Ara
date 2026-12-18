@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Logging utilities with colored console output for the Ara runtime."""
 
 import logging
 import os
@@ -21,7 +22,10 @@ COLORS = {
 }
 
 class ColorFormatter(logging.Formatter):
+    """Log formatter that colors output according to the record level."""
+
     def format(self, record):
+        """Format the record with level-based ANSI colors."""
         # Add color
         color = COLORS.get(record.levelname, "")
         reset = COLORS["RESET"]
@@ -33,6 +37,7 @@ class ColorFormatter(logging.Formatter):
         return formatter.format(record)
 
 def setup_logger():
+  """Configure the root logger with colored console output."""
   handler = logging.StreamHandler(sys.stdout)
   handler.setFormatter(ColorFormatter(LOG_FORMAT))
 

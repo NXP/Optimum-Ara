@@ -39,8 +39,8 @@ Establishes a connection with the Ara device and loads the model on it.
 ### Raises:
 
 - `ValueError`:
-    - Raised when the parameters combination use_cache=False, use_merged=True" is not supported. To use a merged decoder, past key values must be used.
-    - 	All of `model_id`, `file_name`, and `config` are missing.
+    - Raised when the parameter combination `use_cache=False`, `use_merged=True` is not supported. To use a merged decoder, past key values must be used.
+    - Raised when `model_id`, `file_name`, and `config` are all missing.
 
 - `FileNotFoundError`:
     - Raised when none of the methods could find any DVM model file.
@@ -50,7 +50,7 @@ Establishes a connection with the Ara device and loads the model on it.
 
 ### Returns:
 
-returns **AraModelForVisualCausalLM** class object.
+Returns **AraModelForVisualCausalLM** class object.
 
 ### Example:
 
@@ -68,7 +68,7 @@ model = AraModelForVisualCausalLM.from_pretrained(
 ## from_config()
 
 Instantiates the model from a model configuration object.
-Its specially useful when config parameters need to updated from script at runtime, like mode_dvm path etc.
+It is specially useful when config parameters need to be updated from script at runtime, like `mode_dvm` path etc.
 
 ```python
 def from_config(
@@ -108,6 +108,8 @@ model = AraModelForVisualCausalLM.from_config(config)
 Generates text sequences for given input tokens and feature condition i.e. Image or Audio.
 
 ```python
+from transformers.generation.utils import GenerateEncoderDecoderOutput
+
 def generate(
     self,
     inputs: Optional[torch.Tensor] = None,
@@ -115,7 +117,8 @@ def generate(
     logits_processor: Optional[LogitsProcessorList] = None,
     streamer: Optional[BaseStreamer] = None,
     **kwargs,
-) -> Union[GenerateEncoderDecoderOutput, torch.LongTensor, Any]:
+) -> Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]:
+    ...
 ```
 
 ### Arguments:
@@ -128,8 +131,8 @@ def generate(
 | `streamer (Optional[BaseStreamer])` | A streamer object used to handle streaming of generated tokens. Tokens are passed using `streamer.put(token_ids)`, and the streamer handles output processing. |
 | `**kwargs` | Other parameters used to customize generation behavior or apply model-specific settings |
 | `input_ids (Optional[torch.LongTensor])` | tokenized prompt input |
-| `pixel_values (Optional[torch.Tensor])` | list of token ids used to control model behaviour. |
-| `pixel_values_videos (Optional[torch.Tensor])` | list of token ids used to control model behaviour. |
+| `pixel_values (Optional[torch.Tensor])` | list of token IDs used to control model behaviour. |
+| `pixel_values_videos (Optional[torch.Tensor])` | list of token IDs used to control model behaviour. |
 
 ### Returns:
 
@@ -138,6 +141,8 @@ Generates token IDs for the provided tensor/prompt.
 ### Example
 
 ```python
+import sys
+
 from optimum.ara import AraQwen2_5_VLForConditionalGeneration, QwenVLProcessor, AraGenerationConfig
 from transformers import TextStreamer
 
@@ -149,8 +154,8 @@ MODEL_PATH = "./models/qwen2.5-vl-3B_variable_length"
 # Initialize components
 model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(MODEL_PATH)
 generation_config = AraGenerationConfig.from_pretrained( MODEL_PATH + "/generation_config.json")
-streamer = TextStreamer(processor.processor.tokenizer, stream=sys.stdout)
 processor = QwenVLProcessor()
+streamer = TextStreamer(processor.processor.tokenizer, stream=sys.stdout)
 processed_inputs = processor(prompt=PROMPT, video_path=VIDEO_PATH)
 
 result = model.generate(

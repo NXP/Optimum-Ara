@@ -1,19 +1,19 @@
 # AraGenerationConfig APIs
 
-To use **AraGenerationConfig** class, we import it from `optimum.ara` in the below mentioned way.
+To use **AraGenerationConfig** class, we import it from `optimum.ara` as follows.
 
 ```python
 from optimum.ara import AraGenerationConfig
 ```
 
-**AraGenerationConfig** extends transformers `GenerationConfig` class and adds `ara` specific generation config prameters.
+**AraGenerationConfig** extends transformers `GenerationConfig` class and adds `ara` specific generation config parameters.
 
 Model Specific config classes can further extend **AraGenerationConfig** class to add more model specific config parameters.
 
 Following is ara specific config params which are required for `optimum.ara` and present in **AraGenerationConfig**.
 
-We have choosen an approch which keeps `ara` specifc config seprate from transformer config params for clarity and maintainability.
-```python
+We have chosen an approach which keeps `ara` specific config separate from transformer config params for clarity and maintainability.
+```json
 {
   "ara": {
     "target_prompt_post_mcp": 1,
@@ -22,7 +22,7 @@ We have choosen an approch which keeps `ara` specifc config seprate from transfo
     "target_token_pre_mcp":   1
   },
   "bos_token_id": 1,
-  "do_sample": false,
+  "do_sample": false
 }
 ```
 
@@ -30,9 +30,9 @@ We have choosen an approch which keeps `ara` specifc config seprate from transfo
 
 | Parameters | Description |
 | --------- | ----------- |
-| `target_prompt_post_mcp` | If value is 1, first token return from `ara` device is token_id , If value is 0, first token return from `ara` device is a logit vector |
+| `target_prompt_post_mcp` | If value is 1, first token return from `ara` device is token_id, If value is 0, first token return from `ara` device is a logit vector |
 | `target_prompt_pre_mcp` | If value is 1, prompt token_ids are directly provided to  `ara` device, If value is 0, prompt token_ids are converted to embeddings on host device and embeddings are passed to `ara` device |
-| `target_token_post_mcp` | If value is 1, (second onwards) token selection processing happend on `ara` device , If value is 0, (second onwards) tokens `ara` device returns logit vectors and token selection process happends on host device |
+| `target_token_post_mcp` | If value is 1, (second onwards) token selection processing happens on `ara` device, If value is 0, (second onwards) tokens `ara` device returns logit vectors and token selection process happens on host device |
 | `target_token_pre_mcp` | If value is 1, (second onwards) token_ids are directly provided to `ara` device, If value is 0, (second onwards) token_ids are converted to embeddings on host device and embeddings are passed to `ara` device|
 
 Below is the list of APIs
@@ -57,8 +57,8 @@ def from_pretrained(
 
 | Arguments | Description |
 | --------- | ----------- |
-| `pretrained_model_name_or_path (str or PathLike)` | Can be a string, the model id of a pretrained model configuration, a directory path with a saved configuration, for example, using `save_pretrained()`, or a direct path/URL to a JSON config file. |
-| `config_file_name (str or PathLike)` | Can be a string, the model id of a pretrained model configuration, a directory path with a saved configuration, for example, using `save_pretrained()`, or a direct path/URL to a JSON config file. |
+| `pretrained_model_name_or_path (str or PathLike)` | Can be a string, the model ID of a pretrained model configuration, a directory path with a saved configuration, for example, using `save_pretrained()`, or a direct path/URL to a JSON config file. |
+| `config_file_name (str or PathLike)` | Can be a string, the model ID of a pretrained model configuration, a directory path with a saved configuration, for example, using `save_pretrained()`, or a direct path/URL to a JSON config file. |
 | `**kwargs` |  Additional configuration values that override existing settings when loading the model. |
 
 ### Returns:
@@ -67,7 +67,7 @@ Returns an instance of **AraGenerationConfig**.
 
 ### Example:
 
-In the below eaxmple, a causalLM config is loaded from local directory using AraGenerationConfig.from_pretrained(). Assumes model is compiled into dvm format.
+In the below example, a causalLM config is loaded from local directory using AraGenerationConfig.from_pretrained(). Assumes model is compiled into dvm format.
 
 ```python
 from optimum.ara import AraGenerationConfig

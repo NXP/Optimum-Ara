@@ -318,11 +318,11 @@ restored = Qwen3VLProcessor.dequantize(quantized.numpy(), scales.numpy(), tensor
 
 All Qwen3 classes are registered with the HuggingFace transformers library for seamless integration:
 
-| model_type | AutoConfig | AutoModelForImageTextToText | AutoModelForVision2Seq |
-| ---------- | ---------- | --------------------------- | ---------------------- |
-| `ara_qwen3_vl` | `AraQwen3VLConfig` | `AraQwen3VLForConditionalGeneration` | `AraQwen3VLForConditionalGeneration` |
-| `ara_qwen3_image` | `AraQwen3ImageConfig` | `AraQwen3ImageForConditionalGeneration` | — |
-| `ara_qwen3_multimodal` | `AraQwen3MultiModalConfig` | `AraQwen3MultiModalForConditionalGeneration` | `AraQwen3MultiModalForConditionalGeneration` |
+| model_type | AutoConfig | AutoModelForImageTextToText | 
+| ---------- | ---------- | --------------------------- |
+| `ara_qwen3_vl` | `AraQwen3VLConfig` | `AraQwen3VLForConditionalGeneration` | 
+| `ara_qwen3_image` | `AraQwen3ImageConfig` | `AraQwen3ImageForConditionalGeneration` |
+| `ara_qwen3_multimodal` | `AraQwen3MultiModalConfig` | `AraQwen3MultiModalForConditionalGeneration` |
 
 This allows loading via `AutoConfig.from_pretrained()` and `AutoModelForImageTextToText.from_pretrained()` by specifying the correct model path.
 

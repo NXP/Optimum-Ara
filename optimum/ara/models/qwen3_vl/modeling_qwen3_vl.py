@@ -1,5 +1,6 @@
 # Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Qwen3-VL visual language model implementation for Ara inference."""
 
 from numba import int8
 from typing import Dict
@@ -25,9 +26,20 @@ from .configuration_qwen3_vl import (
 from .processing_qwen3_vl import Qwen3VLProcessor
 
 class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
+    """Ara Qwen3-VL conditional generation model supporting image and video inputs.
+
+    Attributes:
+        config_class: The config class used for automatic configuration resolution.
+
+    Args:
+        *args (object): Forwarded to the parent initializer.
+        **kwargs (object): Forwarded to the parent initializer; ``NUM_FRAMES`` and
+            ``is_image_model`` are consumed here.
+    """
+
     config_class = AraQwen3VLConfig
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args: object, **kwargs: object) -> None:
         self.PATCHES_ALONG_HEIGHT = 12
         self.PATCHES_ALONG_WIDTH = 12
         self.PATCH_SIZE = 16
@@ -39,6 +51,7 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
         super().__init__(*args, **kwargs, is_image_model=is_image_model)
 
     def _load_vision_model_inputs(self):
+        """Load the vision RoPE and position tables declared in the config."""
         logging.debug("qwen3-vl _load_vision_model_inputs called!")
         # load rope_table
         rope_table_path = getattr(self.config.ara, "rope_table_path", None)
@@ -87,6 +100,24 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
         generation_config: Optional[AraGenerationConfig] = None,
         **kwargs,
     ) -> Dict[str, Any]:
+        """Prepare input/output arrays for Qwen3-VL generation.
+
+        Args:
+            input_ids (Union[torch.LongTensor, np.ndarray]): Input token ids.
+            past_key_values (Optional[Any]): Cached past key values.
+            attention_mask (Optional[torch.LongTensor]): Attention mask for the inputs.
+            inputs_embeds (Optional[Tuple[torch.Tensor,torch.Tensor] | Tuple[torch.Tensor,torch.Tensor,torch.Tensor,torch.Tensor,torch.Tensor,torch.Tensor,torch.Tensor,torch.Tensor]]):
+                Text embedding tensors, including deepstack features.
+            cache_position (Optional[torch.LongTensor]): Positions for the KV cache.
+            generation_config (Optional[AraGenerationConfig]): Generation configuration to use.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            Dict[str, Any]: A dictionary containing the ``input_array`` and ``output_array`` buffers.
+
+        Raises:
+            ValueError: If the provided inputs are unsupported.
+        """
         # Handle text-only generation call from super().generate()
         # where signature is (input_ids, generation_config)
 
@@ -104,10 +135,6 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
                  **kwargs
              )
 
-        """
-        Prepare input/output arrays in the same format used by the generic VLM path
-        (tokens + embeddings + embedding scales), matching the Qwen-VL implementation.
-        """
         num_max_tokens = self.core.get_max_num_tokens()
         embedding_dim = self.core.get_embedding_size()
         input_array = None
@@ -273,7 +300,28 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
                 video_ds1_features_embeds, video_ds1_features_scale_embeds, 
                 video_ds2_features_embeds, video_ds2_features_scale_embeds)
 
-    def _vision_inference(self, inp_scale, inp) :
+    def _vision_inference(
+        self, inp_scale: torch.Tensor, inp: torch.Tensor
+    ) -> Tuple[
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+    ]:
+        """Run the vision DVM model on the quantized pixel inputs.
+
+        Args:
+            inp_scale (torch.Tensor): The quantization scales for the pixel inputs.
+            inp (torch.Tensor): The quantized pixel inputs.
+
+        Returns:
+            Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]: A
+                tuple of vision features and scales, including deepstack features.
+        """
         input_tensors = []
 
         input_tensors.append(self.core.get_dv_tensor(self.rope_table, params=None))
@@ -322,7 +370,29 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
 
     def vision_inference(
         self, vision_inputs: torch.Tensor, num_frames: int
-    ) :
+    ) -> Tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]:
+        """Run Qwen3-VL vision encoding on the provided pixel values.
+
+        Args:
+            vision_inputs (torch.Tensor): The pixel values tensor.
+            num_frames (int): The number of video frames to encode.
+
+        Returns:
+            Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                A tuple of vision features and scales, including deepstack features.
+
+        Raises:
+            RuntimeError: If vision encoding produced no features.
+        """
         logging.debug(f"Qwen3-vl vision_inference called!")
         video_output = []
         video_output_scale = []
@@ -404,7 +474,28 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
         custom_generate: Optional[Union[str, Callable]] = None,
         **kwargs
     ) -> Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]:
-        
+        """Generate text conditioned on the provided inputs.
+
+        Args:
+            inputs (Optional[torch.Tensor]): Input pixel values tensor.
+            generation_config (Optional[Union[GenerationConfig, AraGenerationConfig]]): Generation
+                configuration to use.
+            logits_processor (Optional[LogitsProcessorList]): Custom logits processor list.
+            stopping_criteria (Optional[StoppingCriteriaList]): Stopping criteria list.
+            prefix_allowed_tokens_fn (Optional[Any]): Optional constraint function for allowed tokens.
+            synced_gpus (Optional[bool]): Whether to synchronize GPUs during generation.
+            assistant_model (Optional[Any]): Optional assistant model for assisted generation.
+            streamer (Optional[BaseStreamer]): Optional streamer for progressive output.
+            negative_prompt_ids (Optional[torch.Tensor]): Negative prompt token ids.
+            negative_prompt_attention_mask (Optional[torch.Tensor]): Attention mask for negative prompts.
+            use_model_defaults (Optional[bool]): Whether to use model defaults for generation.
+            custom_generate (Optional[Union[str, Callable]]): Optional custom generation identifier.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            Union[GenerateDecoderOnlyOutput, torch.LongTensor, Any]: The generated output tokens or a
+                generation output object.
+        """
         # Hardcoding system prompt is not required for qwen3-vl at the moment.
         return super().generate(
             inputs,
@@ -423,17 +514,37 @@ class AraQwen3VLForConditionalGeneration(AraModelForVisualCausalLM):
         )
     
 class AraQwen3ImageForConditionalGeneration(AraQwen3VLForConditionalGeneration):
+    """Ara Qwen3 vision-language model restricted to single-image inference.
+
+    Attributes:
+        config_class: The config class used for automatic configuration resolution.
+
+    Args:
+        *args (object): Forwarded to the parent initializer.
+        **kwargs (object): Forwarded to the parent initializer.
+    """
+
     config_class = AraQwen3ImageConfig
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: object, **kwargs: object):
         is_image_model = True
 
         super().__init__(*args, **kwargs, NUM_FRAMES=2, is_image_model=is_image_model)
 
 
 class AraQwen3MultiModalForConditionalGeneration(AraQwen3VLForConditionalGeneration):
+    """Ara Qwen3 vision-language model supporting image, video, and text inputs.
+
+    Attributes:
+        config_class: The config class used for automatic configuration resolution.
+
+    Args:
+        *args (object): Forwarded to the parent initializer.
+        **kwargs (object): Forwarded to the parent initializer.
+    """
+
     config_class = AraQwen3MultiModalConfig
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: object, **kwargs: object):
         is_multimodal_model = True
 
         super().__init__(*args, **kwargs, is_multimodal_model=is_multimodal_model)

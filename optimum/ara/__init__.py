@@ -1,66 +1,74 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Optimum ARA: package-level exports for the Ara model library."""
 
 from .configuration_utils import AraPretrainedConfig
-from .modeling_base import AraModel, Status, Event
-from .modeling_decoder import AraModelForCausalLM 
-from .modeling_visual_language import AraModelForVisualCausalLM 
+from .generation import CustomLogitsProcessor
+from .generation.configuration_utils import AraGenerationConfig
+from .modeling_base import AraModel, Event, Status
+from .modeling_decoder import AraModelForCausalLM
+from .modeling_seq2seq import AraModelForSpeechSeq2Seq
+from .modeling_visual_language import AraModelForVisualCausalLM
 from .models.llama import AraLlamaConfig, AraLlamaForCausalLM
-from .models.qwen import AraQwenConfig, AraQwenForCausalLM
 from .models.llava import AraLlavaConfig, AraLlavaForConditionalGeneration
+from .models.qwen import AraQwenConfig, AraQwenForCausalLM
+from .models.gemma4 import AraGemma4Config, AraGemma4ForCausalLM
 from .models.qwen2_5_vl import (
-    AraQwen2_5VLConfig,
-    AraQwen2_5ImageConfig,
     AraQwen2_5_ImageForConditionalGeneration,
     AraQwen2_5_MultiModalForConditionalGeneration,
     AraQwen2_5_VLForConditionalGeneration,
+    AraQwen2_5ImageConfig,
     AraQwen2_5MultiModalConfig,
+    AraQwen2_5VLConfig,
     Qwen2_5_VLProcessor,
     QwenVLProcessor,
 )
 from .models.qwen3_vl import (
-    AraQwen3VLConfig,
     AraQwen3ImageConfig,
-    AraQwen3MultiModalConfig,
-    AraQwen3VLForConditionalGeneration,
     AraQwen3ImageForConditionalGeneration,
+    AraQwen3MultiModalConfig,
     AraQwen3MultiModalForConditionalGeneration,
+    AraQwen3VLConfig,
+    AraQwen3VLForConditionalGeneration,
     Qwen3VLProcessor,
 )
-from .models.whisper import AraWhisperConfig, AraModelForWhisper
-from .generation.configuration_utils import AraGenerationConfig
-from .generation import CustomLogitsProcessor
+from .models.whisper import AraModelForWhisper, AraWhisperConfig
 from .utils.logger import setup_logger
 
 setup_logger()
 
 __all__ = [
-    "AraModelForVisualCausalLM",
-    "AraPretrainedConfig",
+    "AraGenerationConfig",
     "AraLlamaConfig",
     "AraLlamaForCausalLM",
+    "AraLlavaConfig",
+    "AraLlavaForConditionalGeneration",
+    "AraModel",
+    "AraModelForCausalLM",
+    "AraModelForSpeechSeq2Seq",
+    "AraModelForVisualCausalLM",
+    "AraModelForWhisper",
+    "AraPretrainedConfig",
+    "AraQwen2_5ImageConfig",
+    "AraQwen2_5MultiModalConfig",
+    "AraQwen2_5VLConfig",
+    "AraQwen2_5_ImageForConditionalGeneration",
+    "AraQwen2_5_MultiModalForConditionalGeneration",
+    "AraQwen2_5_VLForConditionalGeneration",
+    "AraQwen3ImageConfig",
+    "AraQwen3ImageForConditionalGeneration",
+    "AraQwen3MultiModalConfig",
+    "AraQwen3MultiModalForConditionalGeneration",
+    "AraQwen3VLConfig",
+    "AraQwen3VLForConditionalGeneration",
     "AraQwenConfig",
     "AraQwenForCausalLM",
     "AraWhisperConfig",
-    "AraModelForWhisper",
-    "AraLlavaConfig",
-    "AraLlavaForConditionalGeneration",
-    "AraQwen2_5VLConfig",
-    "AraQwen2_5ImageConfig",
-    "AraQwen2_5MultiModalConfig",
+    "CustomLogitsProcessor",
+    "Event",
     "Qwen2_5_VLProcessor",
-    "QwenVLProcessor",
-    "AraQwen2_5_ImageForConditionalGeneration",
-    "AraQwen2_5_VLForConditionalGeneration",
-    "AraQwen2_5_MultiModalForConditionalGeneration",
-    "AraQwen3VLConfig",
-    "AraQwen3ImageConfig",
-    "AraQwen3MultiModalConfig",
-    "AraQwen3VLForConditionalGeneration",
-    "AraQwen3ImageForConditionalGeneration",
-    "AraQwen3MultiModalForConditionalGeneration",
     "Qwen3VLProcessor",
-    "AraGenerationConfig",
-    "CustomLogitsProcessor"
+    "QwenVLProcessor",
+    "Status",
 ]

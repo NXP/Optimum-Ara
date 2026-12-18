@@ -1,7 +1,10 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""Generation configuration classes for Ara models, extending HuggingFace GenerationConfig."""
 
+from transformers import PretrainedConfig
+from optimum.ara import AraPretrainedConfig
 from torch.cuda import temperature
 import json
 import os
@@ -35,6 +38,10 @@ class AraGenerationConfig(GenerationConfig):
     This class extends the GenerationConfig to include Ara specific parameters.
     It contains the AraHostConfig which holds the MCP values for token and prompt generation.
     It can be initialized with default values or loaded from a pretrained model directory.
+
+    Args:
+        ara_cfg (AraHostConfig): The Ara-specific configuration.
+        **kwargs: Additional keyword arguments for GenerationConfig.
     """
 
     def __init__(
@@ -42,18 +49,15 @@ class AraGenerationConfig(GenerationConfig):
         ara_cfg: AraHostConfig,
         **kwargs,
     ) -> None:
-        """
-        Initialize AraGenerationConfig.
-
-        Args:
-            ara_cfg (AraHostConfig): The Ara-specific configuration.
-            **kwargs: Additional keyword arguments for GenerationConfig.
-        """
-        super().__init__(**kwargs)
-        self.top_k = kwargs.pop("top_k", 1)
-        self.top_p = kwargs.pop("top_p", 0.0)
-        self.temperature = kwargs.pop("temperature", 0.0)
-        self.repetition_penalty = kwargs.pop("repetition_penalty", 1.0)
+        copy_kwargs = kwargs
+        super().__init__(**copy_kwargs)
+        self.top_k = kwargs.pop("top_k", 1) or 1
+        self.top_p = kwargs.pop("top_p", 0.0) or 0.0
+        self.temperature = kwargs.pop("temperature", 0.0) or 0.0
+        self.repetition_penalty = kwargs.pop("repetition_penalty", 1.0) or 1.0
+        self.max_new_tokens = kwargs.pop("max_new_tokens", 0) or 0
+        self.max_length = kwargs.pop("max_length", 0) or 0
+        self.do_sample = kwargs.pop("do_sample", False) or False
         self.ara = ara_cfg
 
         if type(self.temperature) is not float:
@@ -89,10 +93,10 @@ class AraGenerationConfig(GenerationConfig):
     @classmethod
     def make_ara_config(
         cls,
-        target_token_post_mcp: int = 1,
-        target_token_pre_mcp: int = 1,
-        target_prompt_post_mcp: int = 1,
-        target_prompt_pre_mcp: int = 1,
+        target_token_post_mcp: int = 0,
+        target_token_pre_mcp: int = 0,
+        target_prompt_post_mcp: int = 0,
+        target_prompt_pre_mcp: int = 0,
     ) -> AraHostConfig:
         """
         Create an AraHostConfig instance with the specified MCP values.
@@ -131,7 +135,13 @@ class AraGenerationConfig(GenerationConfig):
         Load an AraGenerationConfig from a pretrained model directory or file.
 
         Args:
-            pretrained_model_name (str or PathLike): Path to the model directory or file.
+            pretrained_model_name (Union[str, os.PathLike]): Path to the model directory or file.
+            config_file_name (Optional[Union[str, os.PathLike]]): Name of the config file to load. Defaults to None.
+            cache_dir (Optional[Union[str, os.PathLike]]): Cache directory for downloaded files. Defaults to None.
+            force_download (bool): Whether to force a re-download. Defaults to False.
+            local_files_only (bool): Whether to only use local files. Defaults to False.
+            token (Optional[Union[str, bool]]): Token to use for authentication. Defaults to None.
+            revision (str): The model revision to load. Defaults to "main".
             **kwargs: Additional keyword arguments.
 
         Returns:
@@ -147,26 +157,24 @@ class AraGenerationConfig(GenerationConfig):
             )
             return cls.from_json_file(json_file, **kwargs)
         else:
-            temp = GenerationConfig.from_pretrained(
-                pretrained_model_name,
-                config_file_name=config_file_name,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                local_files_only=local_files_only,
-                token=token,
-                revision=revision,
-                **kwargs
-            )
+            temp = {
+                "config_file_name":config_file_name,
+                "cache_dir":cache_dir,
+                "force_download":force_download,
+                "local_files_only":local_files_only,
+                "token":token,
+                "revision":revision
+            }
             ara_cfg = cls.make_ara_config()
-            return cls(ara_cfg=ara_cfg, **temp.to_dict())
+            return cls(ara_cfg=ara_cfg, **temp)
 
-    def to_json_string(self, use_diff: bool = False, ignore_metadata=False) -> str:
+    def to_json_string(self, use_diff: bool = False, ignore_metadata: bool = False) -> str:
         """
         Serialize the configuration to a JSON-formatted string.
 
         Args:
-            use_diff (bool, optional): Whether to use diff dict.
-            ignore_metadata (bool, optional): Whether to ignore metadata.
+            use_diff (bool): Whether to use diff dict.
+            ignore_metadata (bool): Whether to ignore metadata.
 
         Returns:
             str: The JSON string representation.
@@ -183,14 +191,18 @@ class AraGenerationConfig(GenerationConfig):
         Load an AraGenerationConfig from a JSON file.
 
         Args:
-            json_file (str or PathLike): Path to the JSON file.
+            json_file (Union[str, os.PathLike]): Path to the JSON file.
+            **kwargs: Additional keyword arguments.
 
         Returns:
             AraGenerationConfig: The loaded configuration.
         """
         if os.path.isdir(json_file):
             json_file = os.path.join(json_file, DEFAULT_GENERATION_CONFIG_NAME)
-        assert os.path.exists(json_file)
+        if not os.path.exists(json_file):
+            logging.warning(f"Failed to find f{json_file}, Initializing default generation_config!")
+            ara_cfg = cls.make_ara_config()
+            return cls(ara_cfg=ara_cfg)
         config_dict = cls._dict_from_json_file(json_file)
         merged_kwargs = config_dict | kwargs
         ara_dict = config_dict.pop("ara", {})
@@ -198,20 +210,23 @@ class AraGenerationConfig(GenerationConfig):
         return cls(ara_cfg=ara_cfg, **merged_kwargs)
 
     @classmethod
-    def from_model_config(cls, model_config, **kwargs):
+    def from_model_config(
+        cls, model_config: Union[PretrainedConfig, AraPretrainedConfig], **kwargs
+    ) -> "AraGenerationConfig":
         """
         Create an AraGenerationConfig from a model configuration.
 
         Args:
-            model_config: The model configuration.
+            model_config (Union[PretrainedConfig, AraPretrainedConfig]): The model configuration.
+            **kwargs: Additional keyword arguments.
 
         Returns:
             AraGenerationConfig: The created configuration.
         """
-        gen_cfg = GenerationConfig.from_model_config(model_config)
+        gen_cfg = model_config.to_dict()
         
         ara_kwargs = {
             k: kwargs[k] for k in list(AraHostConfig.model_fields.keys()) if k in kwargs
         }
         ara_cfg = cls.make_ara_config(**ara_kwargs)
-        return cls(ara_cfg=ara_cfg, **gen_cfg.to_dict())
+        return cls(ara_cfg=ara_cfg, **gen_cfg)

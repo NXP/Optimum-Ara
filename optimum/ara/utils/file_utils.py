@@ -1,7 +1,7 @@
-# Copyright 2022 The HuggingFace Team. All rights reserved.
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""File discovery utilities for locating DVM model files."""
 
 from re import Pattern
 import os
@@ -22,28 +22,20 @@ def find_files_matching_pattern(
     Scans either a model repo or a local directory to find filenames matching the pattern.
 
     Args:
-        model_name_or_path (`Union[str, Path]`):
-            The name of the model repo on the Hugging Face Hub or the path to a local directory.
-        pattern (`str`):
-            The pattern to use to look for files.
-        glob_pattern (`str`, defaults to `"**/*"`):
-            The pattern to use to list all the files that need to be checked.
-        subfolder (`str`, defaults to `""`):
-            In case the model files are located inside a subfolder of the model directory / repo on the Hugging
-            Face Hub, you can specify the subfolder name here.
-        use_auth_token (`Optional[Union[bool,str]]`, defaults to `None`):
-            Deprecated. Please use the `token` argument instead.
-        token (`Optional[Union[bool,str]]`, defaults to `None`):
-            The token to use as HTTP bearer authorization for remote files. If `True`, will use the token generated
-            when running `huggingface-cli login` (stored in `huggingface_hub.constants.HF_TOKEN_PATH`).
-        token (`Optional[Union[bool, str]]`, *optional*):
-            The token to use as HTTP bearer authorization for remote files. If `True`, will use the token generated
-            when running `transformers-cli login` (stored in `~/.huggingface`).
-        revision (`Optional[str]`, defaults to `None`):
-            Revision is the specific model version to use. It can be a branch name, a tag name, or a commit id.
+        model_name_or_path (Union[str, Path]): The name of the model repo on the Hugging Face Hub or the path to a
+            local directory.
+        pattern (str): The pattern to use to look for files.
+        glob_pattern (str): The pattern to use to list all the files that need to be checked. Defaults to `"**/*"`.
+        subfolder (str): In case the model files are located inside a subfolder of the model directory / repo on the
+            Hugging Face Hub, you can specify the subfolder name here. Defaults to `""`.
+        revision (Optional[str]): Revision is the specific model version to use. It can be a branch name, a tag
+            name, or a commit id. Defaults to `None`.
 
     Returns:
-        `List[Path]`
+        List[Path]: The files that match the pattern.
+
+    Raises:
+        FileNotFoundError: If no file matching the pattern is found.
     """
 
     model_path = (

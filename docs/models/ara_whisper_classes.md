@@ -11,7 +11,7 @@ We have added two Whisper specific classes.
 **AraWhisperConfig** is a configuration class that extends **AraPretrainedConfig**.
 
 ```json
-"model_type": "ara_whisper"
+{ "model_type": "ara_whisper" }
 ```
 
 To know more about the AraPretrainedConfig class, refer [AraPretrainedConfig](../base_classes/ara_pretrained_config.md).
@@ -27,13 +27,13 @@ configuration = AraWhisperConfig.from_pretrained("./models/whisper/")
 
 **AraModelForWhisper** class extends **AraModelForSpeechSeq2Seq**.
 
-Client APIs are same a parent class.
+Client APIs are same as the parent class.
 To know more about **AraModelForSpeechSeq2Seq**, refer [AraModelForSpeechSeq2Seq](../base_classes/ara_model_for_seq2seq.md). 
 
 ### Example:
 
 ```python
-from optimum.ara import AraWhisperConfig
+from optimum.ara import AraModelForWhisper
 
 configuration = AraModelForWhisper.from_pretrained("./models/whisper/")
 ```

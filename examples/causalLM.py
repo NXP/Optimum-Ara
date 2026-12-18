@@ -10,11 +10,8 @@ import optimum.ara
 from optimum.ara import AraGenerationConfig
 from transformers import TextStreamer
 
-MODEL_PATH = os.path.realpath("models/llama2-7b")
-# TOKENIZER_PATH = os.path.realpath("models/llama2-7b/assets/llama2_tokenizer")
-
-# uncomment if you have access to tokenizer from hf hub
-TOKENIZER_PATH = "meta-llama/Llama-2-7b-chat-hf"
+MODEL_PATH = "nxp/Qwen2.5-Coder-1.5B-Ara240"
+TOKENIZER_PATH = "nxp/Qwen2.5-Coder-1.5B-Ara240"
 
 INPUT_PROMPT = "Hello, how are you?"
 

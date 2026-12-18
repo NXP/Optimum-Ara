@@ -1,9 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
-
-# These components are for internal use and are added appropriately internally.
-# Do not add them manually if you do not know what you are doing.
+"""Logits processors for speculative decoding, sampling, and dequantization."""
 
 import torch
 import logging
@@ -12,13 +10,15 @@ from transformers import LogitsProcessor
 
 
 class SpeculativeDecodingLogitsProcessor(LogitsProcessor):
+    """Logits processor implementing speculative decoding verification against draft tokens.
+
+    Args:
+        pad_token_id (int): Padding token ID from the model.
+        seed (Optional[int]): Optional seed for reproducibility.
+        do_sample (bool): Whether to use stochastic sampling or deterministic (greedy) verification.
+    """
+
     def __init__(self, pad_token_id: int, seed: Optional[int] = None, do_sample: bool = False):
-        """
-        Args:
-            pad_token_id: Padding token ID from the model.
-            seed: Optional seed for reproducibility.
-            do_sample: Whether to use stochastic sampling or deterministic (greedy) verification.
-        """
         self.draft_token_ids = None
         self.draft_token_probabilities = None
         self.seed = seed
@@ -47,10 +47,14 @@ class SpeculativeDecodingLogitsProcessor(LogitsProcessor):
     def __call__(
         self, input_ids: torch.LongTensor, scores: torch.FloatTensor
     ) -> torch.FloatTensor:
-        """
+        """Apply speculative decoding verification to the logits.
+
         Args:
-            input_ids: Input IDs (unused in this processor, but required by signature).
-            scores: Logits tensor of shape (batch_size, vocab_size).
+            input_ids (torch.LongTensor): Input IDs (unused in this processor, but required by signature).
+            scores (torch.FloatTensor): Logits tensor of shape (batch_size, vocab_size).
+
+        Returns:
+            torch.FloatTensor: The verified scores for the accepted prefix.
         """
         # Ensure inputs are on the same device
         # logging.debug(f"SpeculativeDecodingLogitsProcessor: processing scores shape={scores.shape}, draft_token_ids={self.draft_token_ids}")
@@ -115,6 +119,13 @@ class SpeculativeDecodingLogitsProcessor(LogitsProcessor):
 
 
 class SampleLogitsProcessor(LogitsProcessor):
+    """Logits processor that selects tokens greedily or via stochastic sampling.
+
+    Args:
+        seed (Optional[int]): Optional seed for the random number generator.
+        do_sample (bool): Whether to sample stochastically or select greedily.
+    """
+
     def __init__(self, seed: Optional[int] = None, do_sample: bool = False) -> None:
         self.seed = seed
         self.do_sample = do_sample
@@ -125,6 +136,15 @@ class SampleLogitsProcessor(LogitsProcessor):
     def __call__(
         self, input_ids: torch.LongTensor, scores: torch.FloatTensor
     ) -> torch.Tensor:
+        """Return selected token ids from the input scores.
+
+        Args:
+            input_ids (torch.LongTensor): Input token ids (unused; required by the logits processor signature).
+            scores (torch.FloatTensor): Logits tensor of shape (batch_size, vocab_size).
+
+        Returns:
+            torch.Tensor: A tensor of shape (batch_size, 1) containing the selected token ids.
+        """
         if not self.do_sample:
             selected_tokens = torch.argmax(scores, dim=-1, keepdim=True)
             # logging.debug(f"greedy tokens: {selected_tokens}")
@@ -143,12 +163,11 @@ class SampleLogitsProcessor(LogitsProcessor):
 
 
 class LogitsDequantizer(LogitsProcessor):
-    """
-    A utility class to dequantize logits by dividing them by (base ** exponent).
+    """A utility class to dequantize logits by dividing them by (base ** exponent).
 
-    Attributes:
-        base (float): The numeric base for scaling.
-        exponent (int): The exponent for scaling.
+    Args:
+        base (float): The numeric base used for scaling. Defaults to 2.0.
+        exponent (int): The exponent applied to the base. Defaults to 14.
     """
 
     def __init__(self, base: float = 2.0, exponent: int = 14):
@@ -156,15 +175,14 @@ class LogitsDequantizer(LogitsProcessor):
         self.exponent = exponent
 
     def __call__(self, logits: torch.LongTensor, scores: torch.FloatTensor) -> torch.Tensor:
-        """
-        Dequantize logits by dividing by (base ** exponent).
+        """Dequantize logits by dividing by (base ** exponent).
 
         Args:
-            logits: torch.Tensor or numpy.ndarray of logits (any shape).
-                    If integer-typed, it will be cast to float for correct scaling.
+            logits (torch.LongTensor): Logits tensor (any shape) used to determine the device.
+            scores (torch.FloatTensor): Logits to dequantize.
 
         Returns:
-            torch.Tensor or numpy.ndarray: scaled logits of the same type as input.
+            torch.Tensor: The scaled logits.
         """
 
         scale_factor = torch.pow(

@@ -1,7 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
-
+"""Qwen2.5-VL configuration classes for Ara inference."""
 
 from typing import ClassVar, Optional
 from ...configuration_utils import AraConfig, AraPretrainedConfig
@@ -14,23 +14,31 @@ from ...configuration_utils import AraConfig, AraPretrainedConfig
 
 
 class AraQwen2_5_VL(AraConfig):
+    """Ara-specific Qwen2.5-VL configuration parameters."""
+
     vision_model_path: str | None = None
     input_scale_path: str | None = None
     rope_table_path: str | None = None
 
 
 class AraQwen2_5VLConfig(AraPretrainedConfig):
+    """Ara configuration class for Qwen2.5-VL models."""
+
     model_type = "ara_qwen_vl"
     ara_class = AraQwen2_5_VL
     video_token_id: int = 151656
     image_token_id: int = 151655
 
 class AraQwen2_5ImageConfig(AraPretrainedConfig):
+    """Ara configuration class for Qwen2.5 image-only models."""
+
     model_type = "ara_qwen_image"
     ara_class = AraQwen2_5_VL
     video_token_id: int = 151656
     image_token_id: int = 151655
 class AraQwen2_5MultiModalConfig(AraPretrainedConfig):
+    """Ara configuration class for Qwen2.5 multimodal models."""
+
     model_type = "ara_qwen_multimodal"
     ara_class = AraQwen2_5_VL
     video_token_id: int = 151656

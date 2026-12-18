@@ -122,20 +122,20 @@ optimum-ara
 # 3. Update tokenizer assests path or use model id in examples/casualLM.py
 # 4. Run from optimum-ara (top folder)
 
-python examples/casualLM.py
+uv run examples/causalLM.py
 
 ```
 
-### examples/qwen_vl.py
-This example runs Qwen2.5 Video model.
+### examples/qwen2_5_vl_multimodal.py
+This example runs Qwen2.5 multimodel.
 
 ```bash
 # Steps to run Examples
 
-# 1. Update 'dvm_path' path in models/qwen2.5-vl-3B_variable_length/config.json to point to model.dvm
+# 1. Update 'dvm_path' path in models/qwen2.5-vl-multimodal-3b/config.json to point to model.dvm
 # 2. Run from optimum-ara (top folder)
 
-python examples/qwen_vl.py
+uv run examples/qwen2_5_vl_multimodal.py
 
 ```
 
@@ -148,7 +148,7 @@ This example runs LLAVA Image model.
 # 1. Update 'dvm_path' path in models/llava/config.json to point to model.dvm
 # 2. Run from optimum-ara (top folder)
 
-python examples/llava_demo.py
+uv run examples/llava_demo.py
 
 ```
 
@@ -162,6 +162,6 @@ This example shows how to use custom_logits_procrssor with prompt_loopkup decodi
 # 1. Update 'dvm_path' path in models/llava/config.json to point to model.dvm
 # 2. Run from optimum-ara (top folder)
 
-python examples/prompt_lookup.py
+uv run examples/prompt_lookup.py
 
 ```

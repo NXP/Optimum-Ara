@@ -1,6 +1,6 @@
 # LLAVA Model Classes
 
-We have added two Qwen 2.5V Image specific classes.
+We have added two LLAVA specific classes.
 - [AraLlavaConfig](#arallavaconfig)
 - [AraLlavaForConditionalGeneration](#arallavaforconditionalgeneration)
 
@@ -17,7 +17,7 @@ We have added two Qwen 2.5V Image specific classes.
     "vision_add_input_path": "models/llava/assets/inputs/layer2-dv_Add_input-2_input_dv.dat",
     "vision_add_input_scale_path": "models/llava/assets/inputs/layer3-dv_Add_input_scale-3_input_dv.dat",
     "vision_concat_input_path": "models/llava/assets/inputs/layer4-dv_concat_input-4_input_dv.dat",
-    "vision_concat_input_scale_path": "models/llava/assets/inputs/layer5-dv_concat_input_scale-5_input_dv.dat",
+    "vision_concat_input_scale_path": "models/llava/assets/inputs/layer5-dv_concat_input_scale-5_input_dv.dat"
   },
   "model_type":"ara_llava"
 }
@@ -45,7 +45,7 @@ Checkout `AraPretrainedConfig` class for more info, refer [AraPretrainedConfig](
     2. Language model handles text generation with merged image+text embeddings.
 
 User APIs are as parent class.
-checkout [AraModelForVisualCausalLM](../base_classes/ara_model_for_visual_language.md#aramodelforvisualcausallm)
+Check out [AraModelForVisualCausalLM](../base_classes/ara_model_for_visual_language.md#aramodelforvisualcausallm)
 
 ```python
 from optimum.ara import AraLlavaForConditionalGeneration

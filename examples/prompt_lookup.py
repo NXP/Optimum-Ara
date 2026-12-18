@@ -30,9 +30,6 @@ inputs = tokenizer.apply_chat_template(
 )
 
 inputs = tokenizer(inputs)
-generation_config = AraGenerationConfig.from_pretrained('./local_models/qwen2.5-instruct-7B/')
-print(generation_config)
-
 
 class PromptLookupCustomProcessor(CustomLogitsProcessor):
     def __init__(self):
@@ -40,7 +37,7 @@ class PromptLookupCustomProcessor(CustomLogitsProcessor):
                         eos_token_id=torch.tensor(151645),
                         num_output_tokens=3,
                         max_matching_ngram_size=10,
-                        max_length=generation_config.max_length,
+                        max_new_tokens=generation_config.max_new_tokens,
                         # logits_processor=logits_processor,
                         # vocab_size=generation_config.vocab_size,
                     )

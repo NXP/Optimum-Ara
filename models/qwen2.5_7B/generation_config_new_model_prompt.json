@@ -12,6 +12,6 @@
     151643
   ],
   "pad_token_id": 151643,
-  "max_length": 512,
+  "max_new_tokens": 512,
   "transformers_version": "4.42.0"
 }

@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Kinara, Inc. All rights reserved.
 # Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+"""LLaVA vision-language model implementation for Ara inference."""
 
 import logging
 from pathlib import Path
@@ -13,6 +14,13 @@ from .configuration_llava import AraLlavaConfig
 
 
 class AraLlavaForConditionalGeneration(AraModelForVisualCausalLM):
+    """Ara LLaVA vision-language conditional generation model.
+
+    LLaVA is configured as a single-image model. Number of image tokens is computed
+    dynamically from the vision output (LLaVA 1.5 336x336 standard: 576 tokens
+    per frame).
+    """
+
     config_class = AraLlavaConfig
 
     def __init__(self, *args, **kwargs) -> None:
@@ -57,6 +65,14 @@ class AraLlavaForConditionalGeneration(AraModelForVisualCausalLM):
                 )
 
     def _vision_inference(self, pixel_values_inflated: np.ndarray) -> list:
+        """Run the vision DVM model on the quantized pixel values.
+
+        Args:
+            pixel_values_inflated (np.ndarray): Flattened quantized pixel values.
+
+        Returns:
+            list: A list of output arrays containing the vision embeddings and their scales.
+        """
         input_tensors = []
         input_tensors.append(self.core.get_dv_tensor(pixel_values_inflated, params=None))
         for const_array in self.quantization_constants:
@@ -99,7 +115,20 @@ class AraLlavaForConditionalGeneration(AraModelForVisualCausalLM):
     def vision_inference(
         self, vision_inputs: torch.Tensor, num_frames: int = 1
     ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        """Run LLaVA vision encoding on the provided pixel values.
 
+        Args:
+            vision_inputs (torch.Tensor): Pixel values tensor of shape (C, H, W), (B, C, H, W),
+                or (B, tiles, C, H, W).
+            num_frames (int): Number of video frames; LLaVA only supports a single image.
+
+        Returns:
+            Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]: A tuple of (frame_embeds,
+                frame_scales) for the encoded image.
+
+        Raises:
+            RuntimeError: If more than one frame is provided or vision encoding fails.
+        """
         if num_frames > 1:
             raise RuntimeError(f"Ara Llava only support one image, provided num_frames = {num_frames}")
 
